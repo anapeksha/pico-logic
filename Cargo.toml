@@ -1,0 +1,71 @@
+[package]
+name = "pico-logic"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace]
+members = ["crates/protocol", "crates/capture-format"]
+resolver = "3"
+
+[features]
+# Keep RTT, panic printing and dependency logs behind one switch; --no-default-features
+# removes logging while retaining panic-probe as the panic handler.
+default = ["defmt"]
+defmt = [
+    "dep:defmt",
+    "dep:defmt-rtt",
+    "panic-probe/print-defmt",
+    "embassy-executor/defmt",
+    "embassy-rp/defmt",
+    "embassy-time/defmt",
+    "embassy-net/defmt",
+    "cyw43/defmt",
+    "cyw43-pio/defmt",
+    "picoserve/defmt",
+]
+
+[dependencies]
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+defmt = { version = "1", optional = true }
+defmt-rtt = { version = "1", optional = true }
+panic-probe = "1"
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-rp = { version = "0.10", features = ["rp235xa", "time-driver", "critical-section-impl"] }
+embassy-time = "0.5"
+embassy-sync = "0.8"
+embassy-futures = "0.1"
+embassy-net = { version = "0.9.1", features = ["tcp", "udp", "proto-ipv4", "medium-ethernet", "dhcpv4"] }
+cyw43 = "0.7"
+cyw43-pio = "0.10"
+leasehund = "0.6"
+picoserve = { version = "0.19", features = ["embassy", "json"] }
+static_cell = "2"
+serde = { version = "1", default-features = false, features = ["derive"] }
+serde-json-core = "0.6"
+postcard = { version = "=1.1.3", default-features = false }
+heapless = "0.8"
+fixed = "1"
+sequential-storage = { version = "=8.0.2", default-features = false }
+embedded-storage = "0.3"
+embedded-storage-async = "0.4"
+protocol = { path = "crates/protocol" }
+capture-format = { path = "crates/capture-format" }
+
+# Optimize firmware even in dev builds to avoid unoptimized embedded hot paths.
+[build-dependencies]
+# Parse opt-in local Wi-Fi credentials at build time; never linked into firmware.
+serde_json = "1"
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+# Retain symbols for SWD debugging of optimized firmware.
+debug = 2
+# Optimize across crate boundaries with one codegen unit; favor runtime optimization
+# over size-only optimization for acquisition and networking.
+lto = "fat"
+opt-level = 2
+codegen-units = 1

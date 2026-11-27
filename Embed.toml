@@ -1,0 +1,34 @@
+[default.probe]
+# Use an external SWD probe; the board's ordinary USB connection is not RTT.
+protocol = "Swd"
+speed = 20000
+# Leave probe selection automatic; add VID/PID/serial filters for multiple probes.
+
+
+[default.flashing]
+enabled = true
+
+[default.reset]
+enabled = true
+# Run immediately after flashing so firmware can initialize RTT and the AP.
+halt_afterwards = false
+
+[default.general]
+chip = "RP235x"
+log_level = "WARN"
+# Attach without holding reset; this is the default workflow, not a chip limitation.
+connect_under_reset = false
+
+[default.rtt]
+enabled = true
+# Drop logs rather than block acquisition/networking when the host cannot keep up.
+up_mode = "NoBlockSkip"
+timeout = 3000
+# Show live RTT without creating log files by default.
+log_enabled = false
+log_path = "./logs"
+
+[default.gdb]
+# Normal flashing uses RTT, without starting a GDB server.
+enabled = false
+gdb_connection_string = "127.0.0.1:2345"
