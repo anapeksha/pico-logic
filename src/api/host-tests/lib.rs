@@ -321,6 +321,10 @@ mod tests {
             }
         }
         let device = request("GET", "/api/v1/device", b"").await.json();
+        // Production handlers compile in this standalone host package, whose
+        // Cargo version is independent of the firmware package's version.
+        assert_eq!(device["firmware"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(device["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(device["max_capture_samples"], protocol::MAX_SAMPLE_COUNT);
         let status = request("GET", "/api/v1/status", b"").await.json();
         assert_eq!(status["actual_sample_rate"], 1000000);

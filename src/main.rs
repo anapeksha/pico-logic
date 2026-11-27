@@ -18,6 +18,15 @@ mod network;
 mod storage;
 mod web;
 
+// memory.x retains the discovery header in .start_block and this flash-resident
+// table, so picotool can read the Cargo version from either ELF or UF2.
+#[used]
+#[unsafe(link_section = ".bi_entries")]
+static PICOTOOL_ENTRIES: [embassy_rp::binary_info::EntryAddr; 2] = [
+    embassy_rp::binary_info::rp_program_name!(c"PicoLogic"),
+    embassy_rp::binary_info::rp_cargo_version!(),
+];
+
 bind_interrupts!(pub(crate) struct Irqs {
     TRNG_IRQ => trng::InterruptHandler<peripherals::TRNG>;
     PIO0_IRQ_0 => embassy_rp::pio::InterruptHandler<peripherals::PIO0>;

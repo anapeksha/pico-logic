@@ -44,8 +44,8 @@ SECTIONS {
     } > FLASH
 } INSERT AFTER .vector_table;
 
-/* Start runtime code after boot metadata; do not add an RP2040 boot2 block. */
-_stext = ADDR(.start_block) + SIZEOF(.start_block);
+/* Preserve runtime code alignment after variable-sized boot/binary-info metadata. */
+_stext = ALIGN(ADDR(.start_block) + SIZEOF(.start_block), 8);
 
 SECTIONS {
     /*
