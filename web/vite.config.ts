@@ -14,6 +14,7 @@ const license = readFileSync(path.resolve(rootDir, "src/components/ui/LICENSE"),
 const chartRoot = path.resolve(rootDir, "node_modules/@wsagency/radix2solid-charts");
 const productionNotice = [
   license,
+  readFileSync(path.resolve(rootDir, "node_modules/@lucide/solid/LICENSE"), "utf8"),
   readFileSync(path.join(chartRoot, "LICENSE"), "utf8"),
   readFileSync(path.join(chartRoot, "NOTICE"), "utf8"),
 ].join("\n\n");
