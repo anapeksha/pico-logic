@@ -7,6 +7,8 @@ Release notes are copied verbatim from the matching version entry below.
 ### Changed
 
 - Show Load capture only for a completed capture not already displayed, with explicit loading and retry labels. Keep file exports separate and available for loaded data during transfers.
+- Replace the full chart framework with direct D3 step-after SVG paths, removing unused chart interaction and animation work from zoom/pan updates while preserving digital pulses and cursor alignment.
+- Remove the pan slider in favor of pointer-anchored wheel zoom and drag-panning, with horizontal/Shift-scroll and canvas keyboard navigation. Keep both capture boundaries reachable at every zoom.
 
 ## [0.1.0-rc.1]
 

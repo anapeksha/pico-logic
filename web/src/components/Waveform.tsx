@@ -1,7 +1,5 @@
-import { LineChart, XAxis, YAxis, Line } from "@wsagency/radix2solid-charts";
-import { PackedSummary } from "../utils/waveform";
+import { PackedSummary, tracePath } from "../utils/waveform";
 import { ZoomIn, ZoomOut, Maximize } from "@lucide/solid";
-import { Slider } from "./ui/slider";
 import ChannelSettings, { type Lane } from "./ChannelSettings";
 import { Input } from "./ui/input";
 import SelectField from "./SelectField";
@@ -89,14 +87,10 @@ export default function Waveform(props: {
   };
   let pendingFrame: number | undefined;
   let paint = () => {};
-  type ChartPoint = { x: number; values: number[] };
   const [trace, setTrace] = createSignal<{
-    data: ChartPoint[];
-    lanes: (Lane & { row: number })[];
-    start: number;
-    span: number;
+    lanes: { channel: number; color: string; path: string }[];
     width: number;
-  }>({ data: [], lanes: [], start: 0, span: 1000, width: 800 });
+  }>({ lanes: [], width: 800 });
   let summary: PackedSummary | undefined;
   let traceCache:
     { samples?: Uint8Array; start: number; span: number; width: number; lanes: Lane[] } | undefined;
@@ -132,23 +126,23 @@ export default function Waveform(props: {
           if (summary?.samples !== c?.samples)
             summary = c ? new PackedSummary(c.samples) : undefined;
           const points = summary?.points(s, range, w - 80) ?? [];
-          setTrace({
-            // Chart snapshots are immutable; avoid deep store proxies for every sample field.
-            data: markRaw(
-              points.map((point) => ({
-                x: point.x,
-                values: visibleLanes.map(
-                  (lane, row) => 8 - row - (point.bits & (1 << lane.channel) ? 0 : 23 / 48),
-                ),
-              })),
-            ),
-            lanes: visibleLanes
-              .map((lane, row) => ({ ...lane, row }))
-              .filter((lane) => c && c.channel_mask & (1 << lane.channel)),
-            start: s,
-            span: range,
-            width: w,
-          });
+          // Publish only eight immutable SVG paths, not a reactive chart-data graph.
+          setTrace(
+            markRaw({
+              lanes: visibleLanes.flatMap((lane, row) =>
+                c && c.channel_mask & (1 << lane.channel)
+                  ? [
+                      {
+                        channel: lane.channel,
+                        color: lane.color,
+                        path: tracePath(points, lane.channel, row, s, range, w - 80),
+                      },
+                    ]
+                  : [],
+              ),
+              width: w,
+            }),
+          );
           traceCache = { samples: c?.samples, start: s, span: range, width: w, lanes: allLanes };
         }
         if (events !== indexedEvents) {
@@ -387,36 +381,21 @@ export default function Waveform(props: {
           style={{ position: "absolute", inset: "0", "pointer-events": "none" }}
           aria-hidden="true"
         >
-          <LineChart
-            data={trace().data}
-            width={trace().width}
-            height={440}
-            margin={{ left: 80, right: 0, top: 40, bottom: 16 }}
-            accessibilityLayer={false}
-          >
-            <XAxis
-              dataKey="x"
-              type="number"
-              domain={[trace().start, trace().start + trace().span]}
-              allowDataOverflow
-              hide
-            />
-            <YAxis type="number" domain={[0, 8]} allowDataOverflow hide />
+          <svg width="100%" height={440} viewBox={`0 0 ${trace().width} 440`}>
             <For each={trace().lanes} keyed={false}>
               {(lane) => (
-                <Line
-                  dataKey={`values.${lane().row}`}
-                  type="stepAfter"
-                  stroke={lane().color}
-                  strokeWidth={1.5}
-                  dot={false}
-                  activeDot={false}
-                  isAnimationActive={false}
-                  class={`channel-trace channel-trace-${lane().channel}`}
-                />
+                <g class={`channel-trace channel-trace-${lane().channel}`}>
+                  <path
+                    class="waveform-trace"
+                    d={lane().path}
+                    fill="none"
+                    stroke={lane().color}
+                    stroke-width={1.5}
+                  />
+                </g>
               )}
             </For>
-          </LineChart>
+          </svg>
         </div>
         <canvas
           ref={canvas}
@@ -426,13 +405,33 @@ export default function Waveform(props: {
             width: "100%",
             height: "440px",
           }}
-          aria-label="Eight digital channel waveforms; use controls below for keyboard navigation"
+          aria-label="Eight digital channel waveforms; scroll to zoom, drag to pan, or use arrow keys"
+          tabindex={0}
+          onKeyDown={(e) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+            e.preventDefault();
+            const end = Math.max(0, (props.capture?.samples.length ?? 0) - span());
+            setStart(
+              e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? end
+                  : clamp(start() + ((e.key === "ArrowLeft" ? -1 : 1) * span()) / 10),
+            );
+          }}
           onWheel={(e) => {
             e.preventDefault();
-            zoom(
-              e.deltaY > 0 ? 1.25 : 0.8,
-              Math.max(0, Math.min(1, (e.offsetX - 80) / (width() - 80))),
-            );
+            const plotWidth = Math.max(1, width() - 80);
+            if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+              const delta = e.shiftKey ? e.deltaY || e.deltaX : e.deltaX;
+              const pixels = delta * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? plotWidth : 1);
+              setStart(clamp(start() + (pixels / plotWidth) * span()));
+            } else if (e.deltaY !== 0) {
+              zoom(
+                e.deltaY > 0 ? 1.25 : 0.8,
+                Math.max(0, Math.min(1, (e.offsetX - 80) / plotWidth)),
+              );
+            }
           }}
           onPointerDown={pointerDown}
           onPointerUp={pointerUp}
@@ -443,17 +442,6 @@ export default function Waveform(props: {
         />
       </div>
       <div class="toolbar">
-        <label>
-          Pan{" "}
-          <Slider
-            thumbLabels={["Pan samples"]}
-            min={0}
-            max={Math.max(1, (props.capture?.samples.length ?? 0) - span())}
-            disabled={!props.capture || span() >= props.capture.samples.length}
-            value={[start()]}
-            onValueChange={(value) => setStart(value[0])}
-          />
-        </label>
         <For each={["A", "B"] as const}>
           {(v) => (
             <label>

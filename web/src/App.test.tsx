@@ -211,8 +211,7 @@ it("automatically loads a started capture when it completes without a download c
   expect(mock.mock.calls.some(([url]) => url.includes("/capture/data"))).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: /Start capture/ }));
   await waitFor(
-    () =>
-      expect(container.querySelectorAll(".channel-trace path.recharts-line-curve")).toHaveLength(8),
+    () => expect(container.querySelectorAll(".channel-trace path.waveform-trace")).toHaveLength(8),
     { timeout: 4000 },
   );
   expect(mock.mock.calls.filter(([url]) => url.includes("/capture/data"))).toHaveLength(1);
