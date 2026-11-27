@@ -1,0 +1,43 @@
+name: Release UF2
+
+on:
+  release:
+    types: [created]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-uf2-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Validate and build release
+    # Checkout in the called workflow uses the release event's tag/commit.
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Attach UF2 to release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated firmware
+        uses: actions/download-artifact@v4
+        with:
+          name: pico-logic-rp2350-arm-s
+          path: release-artifact
+      - name: Attach UF2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          test -s release-artifact/pico-logic.uf2
+          gh release upload "$RELEASE_TAG" release-artifact/pico-logic.uf2 --repo "$GH_REPO" --clobber
