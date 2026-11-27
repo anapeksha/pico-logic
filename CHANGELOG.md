@@ -2,6 +2,12 @@
 
 Release notes are copied verbatim from the matching version entry below.
 
+## [Unreleased]
+
+### Changed
+
+- Show Load capture only for a completed capture not already displayed, with explicit loading and retry labels. Keep file exports separate and available for loaded data during transfers.
+
 ## [0.1.0-rc.1]
 
 First prerelease of Pico Logic for Raspberry Pi Pico 2 W / WH. Intended for bench evaluation and feedback, not production-qualified use.
