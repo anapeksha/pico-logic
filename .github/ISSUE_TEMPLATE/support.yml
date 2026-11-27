@@ -1,0 +1,38 @@
+name: Support question
+description: Ask for help using, connecting, or building Pico Logic.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Welcome! Describe your goal and where you are stuck so others can help.
+
+        Issues are public. Never share Wi-Fi credentials or a diagnostic ELF, which may contain credentials. Review logs, screenshots, captures, and payloads before sharing: they may contain sensitive data.
+  - type: textarea
+    id: expected_goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe your goal and the help you need.
+    validations:
+      required: true
+  - type: textarea
+    id: what_tried
+    attributes:
+      label: What have you tried?
+      description: Tell us the steps you have taken and what happened, including any relevant error messages with sensitive information removed.
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment_mode
+    attributes:
+      label: Deployment mode
+      options:
+        - Pico hardware
+        - Development mock
+        - Build / CI
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Relevant context
+      description: Include the board, firmware version or commit, browser, operating system, or build tools as relevant. For hardware wiring questions, describe GPIO connections, 3.3 V-compatible signals, and common ground. Include capture settings only if they help explain the question.

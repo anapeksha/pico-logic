@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a problem with hardware, the development mock, or a build.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Share enough detail to help reproduce it; leave optional fields blank if they do not apply.
+
+        Issues are public. Never share Wi-Fi credentials or a diagnostic ELF, which may contain credentials. Review logs, screenshots, captures, and payloads before sharing: they may contain sensitive data.
+  - type: dropdown
+    id: deployment_mode
+    attributes:
+      label: Deployment mode
+      options:
+        - Pico hardware
+        - Development mock
+        - Build / CI
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the board model, firmware version or commit, browser and version, and operating system where relevant. For build problems, include tool versions if known.
+    validations:
+      required: true
+  - type: textarea
+    id: wiring
+    attributes:
+      label: Hardware wiring
+      description: For hardware issues, describe connected devices and GPIO pins, signal voltage, and whether the devices share a common ground. Use only 3.3 V-compatible signals. Leave blank for mock or build issues.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: List the steps needed to reproduce the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected and actual behavior
+      description: What did you expect to happen, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: capture_configuration
+    attributes:
+      label: Relevant capture configuration
+      description: If relevant, include sample rate, sample count, channel mask, trigger settings, and timeout. Capture files and payloads may contain sensitive data; share only what is necessary and safe to make public.
+  - type: textarea
+    id: errors_logs
+    attributes:
+      label: Errors or logs
+      description: Optional. Paste relevant error messages or a short log excerpt after removing sensitive information. Never attach a diagnostic ELF or include Wi-Fi credentials.
+      render: shell

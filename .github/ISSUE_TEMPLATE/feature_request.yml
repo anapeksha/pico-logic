@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an improvement to Pico Logic.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement. A short description of your use case is enough to start.
+
+        Issues are public. Never share Wi-Fi credentials or a diagnostic ELF, which may contain credentials. Review any logs, screenshots, captures, and payloads for sensitive data before sharing.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need
+      description: What are you trying to do, and what is difficult or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_result
+    attributes:
+      label: Proposed result
+      description: Describe the outcome you would like. You do not need to propose an implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Describe any workarounds or other approaches you considered.
