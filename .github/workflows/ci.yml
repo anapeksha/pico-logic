@@ -30,11 +30,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
           cache: npm
@@ -43,6 +43,18 @@ jobs:
         with:
           targets: thumbv8m.main-none-eabihf
           components: rustfmt, clippy, llvm-tools-preview
+      - name: Validate release version
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
+          assert os.environ["RELEASE_TAG"] == f"v{version}", "Release tag must match firmware version"
+          assert f"## [{version}]" in Path("CHANGELOG.md").read_text(), "Missing release changelog"
+          PY
       - name: Install flip-link
         run: cargo install flip-link --version 0.1.12 --locked
       - name: Web checks and single-file build
@@ -77,15 +89,20 @@ jobs:
       - name: Convert RP2350 Arm Secure UF2
         run: |
           target/tools/picotool-build/picotool uf2 convert "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic" -t elf "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic.uf2" -t uf2 --family 0xe48bff59
-          target/tools/picotool-build/picotool info "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic.uf2"
+          cp "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic" "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic.elf"
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          for artifact in pico-logic.elf pico-logic.uf2; do
+            target/tools/picotool-build/picotool info "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/$artifact" | tee "$CARGO_TARGET_DIR/$artifact.info"
+            grep -E '^[[:space:]]*version:[[:space:]]+' "$CARGO_TARGET_DIR/$artifact.info" | grep -F "$VERSION"
+          done
       - name: ELF section report
         run: |
           HOST="$(rustc -vV | sed -n 's/^host: //p')"
           "$(rustc --print sysroot)/lib/rustlib/$HOST/bin/llvm-size" -A "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: pico-logic-rp2350-arm-s
           if-no-files-found: error
           path: |
-            ${{ env.CARGO_TARGET_DIR }}/thumbv8m.main-none-eabihf/release/pico-logic
+            ${{ env.CARGO_TARGET_DIR }}/thumbv8m.main-none-eabihf/release/pico-logic.elf
             ${{ env.CARGO_TARGET_DIR }}/thumbv8m.main-none-eabihf/release/pico-logic.uf2
