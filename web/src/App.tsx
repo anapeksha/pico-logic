@@ -69,6 +69,22 @@ function Instrument() {
     instrument.stop.isPending ||
     instrument.capture.isFetching;
   const active = () => ["armed", "triggered", "capturing"].includes(captureStatus()?.state ?? "");
+  const needsCapture = () => {
+    const status = captureStatus();
+    const loaded = capture();
+    return (
+      status?.state === "complete" &&
+      status.capture_id !== undefined &&
+      (loaded?.id !== status.capture_id ||
+        (status.generation !== undefined && loaded?.generation !== status.generation))
+    );
+  };
+  const captureActionLabel = () =>
+    instrument.capture.isFetching
+      ? "Loading capture…"
+      : instrument.capture.isError
+        ? "Retry download"
+        : "Load capture";
   const [error, setError] = createSignal("");
   const diagnosticError = () =>
     instrument.diagnostics.isError ? "Device details aren’t available right now." : "";
@@ -279,8 +295,8 @@ function Instrument() {
           </Button>
         </Alert>
       </Show>
-      <Show when={!error() && instrument.capture.isError}>
-        <Alert class="error">Capture couldn’t load. Try Download capture again.</Alert>
+      <Show when={!error() && needsCapture() && instrument.capture.isError}>
+        <Alert class="error">Capture couldn’t load. Select Retry download to try again.</Alert>
       </Show>
       <div class="workspace">
         <CaptureControls
@@ -319,25 +335,20 @@ function Instrument() {
                   : "No capture loaded. Start a capture to explore your signals."}
               </p>
             </div>
-            <Button
-              disabled={
-                busy() ||
-                !connected() ||
-                captureStatus()?.state !== "complete" ||
-                captureStatus()?.capture_id === undefined
-              }
-              onClick={() =>
-                void perform(async () => {
-                  await instrument.capture.refetch({ throwOnError: true });
-                })
-              }
-            >
-              <FiDownload aria-hidden="true" />
-              {busy() ? "Working…" : "Download capture"}
-            </Button>
+            <Show when={needsCapture()}>
+              <Button
+                disabled={busy() || !connected()}
+                onClick={() => void instrument.capture.refetch()}
+              >
+                <FiDownload aria-hidden="true" />
+                {captureActionLabel()}
+              </Button>
+            </Show>
           </div>
           <Errored
-            fallback={<Alert>Unable to display this capture. Please download it again.</Alert>}
+            fallback={
+              <Alert>Unable to display this capture. Refresh the page to load it again.</Alert>
+            }
           >
             <Loading fallback={<p class="empty">Opening capture…</p>}>
               <Waveform
@@ -487,7 +498,7 @@ function Instrument() {
                   {(format) => (
                     <Button
                       variant="outline"
-                      disabled={!capture() || busy()}
+                      disabled={!capture()}
                       onClick={() =>
                         void perform(async () => {
                           const c = capture()!;

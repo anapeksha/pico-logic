@@ -40,7 +40,7 @@ The production build emits only root `dist/index.html.gz`, with JavaScript and C
 
 ## Capture workflow
 
-Apply configuration before starting; configuration is persisted on the device only after a successful save. Starting a capture automatically downloads and displays it once complete, in mock and real-device modes. Download capture remains available for retrying a transfer or retrieving an existing completed capture after a page reload. Samples and display preferences remain in page memory and are cleared on reload. Pretrigger is unsupported.
+Apply configuration before starting; configuration is persisted on the device only after a successful save. Starting a capture automatically downloads and displays it once complete, in mock and real-device modes. Load capture appears only when the board has a completed capture that is not already displayed, including after a page reload. Failed transfers offer Retry download; the action disappears once that capture is loaded. File exports use the separate Export capture controls. Samples and display preferences remain in page memory and are cleared on reload. Pretrigger is unsupported.
 
 Server state belongs in TanStack Solid Query; local configuration drafts and display preferences remain separate. Capture status, downloaded capture data and start/stop mutations stay in Query; completion automatically initiates the bounded download. `services/api.ts` supplies bounded transport, not a second cache. The [engineering guide](../AGENTS.md#network-and-bounded-transport), [HTTP implementation](../src/api/http.rs) and [capture format](../crates/capture-format/src/lib.rs) describe packet validation and transport limits.
 

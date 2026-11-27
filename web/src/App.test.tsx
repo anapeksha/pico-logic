@@ -216,6 +216,75 @@ it("automatically loads a started capture when it completes without a download c
     { timeout: 4000 },
   );
   expect(mock.mock.calls.filter(([url]) => url.includes("/capture/data"))).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /Load capture|Retry download/ })).toBeNull();
+});
+
+it("loads an existing capture on demand, retries failure, and hides the loaded action", async () => {
+  const mock = setupDevice({}, "complete");
+  const fallback = mock.getMockImplementation()!;
+  let attempts = 0;
+  let generation = 1;
+  let finish: (response: Response) => void = () => {};
+  mock.mockImplementation(async (url, init) => {
+    if (url.endsWith("/capture/status"))
+      return new Response(JSON.stringify({ state: "complete", capture_id: 7, generation }));
+    if (!url.includes("/capture/data")) return fallback(url, init);
+    if (++attempts === 1) return new Response("Unavailable", { status: 503 });
+    return new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+  });
+  render(() => <App />);
+  const load = await screen.findByRole("button", { name: "Load capture" });
+  await waitFor(() => expect((load as HTMLButtonElement).disabled).toBe(false));
+  expect(attempts).toBe(0);
+  fireEvent.click(load);
+  const retry = await screen.findByRole("button", { name: "Retry download" });
+  expect(screen.getByText(/Capture couldn’t load/)).toBeTruthy();
+  fireEvent.click(retry);
+  await waitFor(() => expect(attempts).toBe(2));
+
+  expect(
+    ((await screen.findByRole("button", { name: "Loading capture…" })) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  finish(
+    new Response(
+      binary({
+        id: 7,
+        sample_rate: 1000000,
+        total_samples: 16,
+        channel_mask: 255,
+        trigger_kind: 0,
+        trigger_index: 0,
+        offset: 0,
+        generation: 1,
+        samples: new Uint8Array(16),
+      }).buffer as ArrayBuffer,
+    ),
+  );
+  await waitFor(() => expect(screen.getByText("16 samples · 1.00 MHz")).toBeTruthy());
+  expect(
+    screen.queryByRole("button", { name: /Load capture|Retry download|Loading capture/ }),
+  ).toBeNull();
+  expect(screen.queryByText(/Capture couldn’t load/)).toBeNull();
+  expect(attempts).toBe(2);
+
+  generation = 2;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  const next = await screen.findByRole("button", { name: "Load capture" });
+  await waitFor(() => expect((next as HTMLButtonElement).disabled).toBe(false));
+  expect(attempts).toBe(2);
+  fireEvent.click(next);
+  await waitFor(() => expect(attempts).toBe(3));
+  await screen.findByRole("button", { name: "Loading capture…" });
+  fireEvent.click(screen.getByRole("tab", { name: "Export capture" }));
+  const exports = screen.getByRole("group", { name: "Export capture formats" });
+  for (const button of exports.querySelectorAll("button")) expect(button.disabled).toBe(false);
+  finish(new Response("Unavailable", { status: 503 }));
+  await screen.findByRole("button", { name: "Retry download" });
+  expect(screen.getByText("16 samples · 1.00 MHz")).toBeTruthy();
+  for (const button of exports.querySelectorAll("button")) expect(button.disabled).toBe(false);
 });
 
 it("enables advertised pattern and disables unsupported pretrigger settings", async () => {
@@ -410,12 +479,10 @@ it.each(["armed", "triggered", "capturing", "idle", "complete", "aborted", "erro
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(!active);
-    const download = screen.getByRole("button", {
-      name: /Download capture/,
-    }) as HTMLButtonElement;
-    expect(download.disabled).toBe(state !== "complete");
-    if (state !== "complete") {
-      fireEvent.click(download);
+    const download = screen.queryByRole("button", { name: "Load capture" });
+    if (state === "complete") expect((download as HTMLButtonElement).disabled).toBe(false);
+    else {
+      expect(download).toBeNull();
       expect(mock.mock.calls.some(([url]) => url.includes("/capture/data"))).toBe(false);
     }
   },
@@ -446,7 +513,7 @@ it("shows a marginal UART sampling warning even when a loaded capture has no fra
     expect(
       (
         screen.getByRole("button", {
-          name: /Download capture/,
+          name: /Load capture/,
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false),
@@ -454,7 +521,7 @@ it("shows a marginal UART sampling warning even when a loaded capture has no fra
   fireEvent.input(screen.getByLabelText("Baud"), {
     target: { value: "25000" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Download capture/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Load capture/ }));
   await waitFor(() =>
     expect(
       screen.getAllByRole("status").find((node) => !node.hasAttribute("data-ui-sdk-announcer"))!
@@ -520,7 +587,7 @@ it("passes actual decoder results into canvas timeline annotations after capture
     expect(
       (
         screen.getByRole("button", {
-          name: /Download capture/,
+          name: /Load capture/,
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false),
@@ -528,7 +595,7 @@ it("passes actual decoder results into canvas timeline annotations after capture
   fireEvent.input(screen.getByLabelText("Baud"), {
     target: { value: "10000" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Download capture/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Load capture/ }));
   await waitFor(() =>
     expect(drawText.mock.calls.some((args) => args[0] === "UART 0xa5")).toBe(true),
   );
