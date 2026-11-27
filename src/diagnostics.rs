@@ -1,14 +1,6 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 static AP_READY: AtomicBool = AtomicBool::new(false);
-static NETWORK_ADDRESS: AtomicU32 = AtomicU32::new(u32::from_be_bytes([192, 168, 4, 1]));
 
-/// Diagnostic station mode reports its DHCP address instead of the normal AP address.
-pub fn set_network_address(address: core::net::Ipv4Addr) {
-    NETWORK_ADDRESS.store(u32::from_be_bytes(address.octets()), Ordering::Relaxed);
-}
-pub fn network_address() -> core::net::Ipv4Addr {
-    core::net::Ipv4Addr::from(NETWORK_ADDRESS.load(Ordering::Relaxed).to_be_bytes())
-}
 static HTTP_REQUESTS: AtomicU32 = AtomicU32::new(0);
 static HTTP_IO_ERRORS: AtomicU32 = AtomicU32::new(0);
 static HTTP_HANDLER_ERRORS: AtomicU32 = AtomicU32::new(0);

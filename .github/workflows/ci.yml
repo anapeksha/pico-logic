@@ -53,9 +53,7 @@ jobs:
           npm --prefix web test
           npm --prefix web run build
       - name: Rust formatting, lint and release build
-        # An empty value still opts in: unset it to exclude diagnostic credentials.
         run: |
-          unset PICO_WIFI_DIAGNOSTIC_CONFIG
           cargo fmt --all -- --check
           cargo clippy --locked --all-features -- --deny=warnings
           cargo clippy --locked --no-default-features -- --deny=warnings
@@ -63,7 +61,6 @@ jobs:
           cargo build --release --locked --no-default-features
       - name: Host tests (override embedded default target)
         run: |
-          unset PICO_WIFI_DIAGNOSTIC_CONFIG
           HOST="$(rustc -vV | sed -n 's/^host: //p')"
           cargo test --locked -p protocol -p capture-format --target "$HOST"
           cargo test --locked --manifest-path src/acquisition/host-tests/Cargo.toml --target "$HOST" --target-dir "$CARGO_TARGET_DIR/acquisition-host-tests"

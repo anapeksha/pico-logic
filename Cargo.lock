@@ -1278,7 +1278,6 @@ dependencies = [
  "sequential-storage",
  "serde",
  "serde-json-core",
- "serde_json",
  "static_cell",
 ]
 

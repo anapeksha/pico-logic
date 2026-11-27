@@ -23,7 +23,7 @@ PICO_MOCK_API=0 npm run dev
 PICO_MOCK_API=0 PICO_API_URL=http://192.168.4.1 npm run dev
 ```
 
-For a board running the temporary LAN diagnostic build, use the IP reported over RTT as `PICO_API_URL` instead. See [engineering instructions](../AGENTS.md#network-and-bounded-transport) for the opt-in firmware build and credential precautions.
+Firmware runs only as the `PicoLogic` access point at `192.168.4.1`. An alternate proxy target is useful for local transport fixtures; it does not configure the board to join another network.
 
 These variables may also be set in `web/.env.local`; restart Vite after changing them. `PICO_API_URL` alone does not disable the mock. Mock middleware is installed only by the development server, not tests, production builds or `vite preview`; no mock code is imported by the browser application or included in the firmware web bundle.
 

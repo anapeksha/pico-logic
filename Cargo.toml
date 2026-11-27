@@ -36,7 +36,7 @@ embassy-rp = { version = "0.10", features = ["rp235xa", "time-driver", "critical
 embassy-time = "0.5"
 embassy-sync = "0.8"
 embassy-futures = "0.1"
-embassy-net = { version = "0.9.1", features = ["tcp", "udp", "proto-ipv4", "medium-ethernet", "dhcpv4"] }
+embassy-net = { version = "0.9.1", features = ["tcp", "udp", "proto-ipv4", "medium-ethernet"] }
 cyw43 = "0.7"
 cyw43-pio = "0.10"
 leasehund = "0.6"
@@ -54,10 +54,6 @@ protocol = { path = "crates/protocol" }
 capture-format = { path = "crates/capture-format" }
 
 # Optimize firmware even in dev builds to avoid unoptimized embedded hot paths.
-[build-dependencies]
-# Parse opt-in local Wi-Fi credentials at build time; never linked into firmware.
-serde_json = "1"
-
 [profile.dev]
 opt-level = 2
 

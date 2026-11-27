@@ -455,7 +455,7 @@ async fn status() -> impl IntoResponse {
         storage_error: s.storage.as_ref().and_then(|storage| storage.error),
         uptime_ms: embassy_time::Instant::now().as_millis(),
         ap_ready: crate::diagnostics::ap_ready(),
-        address: crate::diagnostics::network_address(),
+        address: crate::config::AP_ADDRESS,
         heap: false,
         core: 0,
         capture_state: s.state,

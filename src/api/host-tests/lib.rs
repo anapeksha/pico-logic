@@ -132,6 +132,16 @@ mod tests {
 
     async fn http_contract() {
         api::STATE.lock().await.storage = Some(storage::Storage::default());
+        let status = request("GET", "/api/v1/status", b"").await;
+        assert_eq!(status.status, 200);
+        assert_eq!(status.json()["address"], config::AP_ADDRESS.to_string());
+        assert_eq!(status.json()["ap_ready"], false);
+        diagnostics::set_ap_ready(true);
+        let status = request("GET", "/api/v1/status", b"").await.json();
+        assert_eq!(status["address"], config::AP_ADDRESS.to_string());
+        assert_eq!(status["ap_ready"], true);
+        diagnostics::set_ap_ready(false);
+
         let requests = diagnostics::http_request_count();
         let handler_errors = diagnostics::http_handler_error_count();
         let io_errors = diagnostics::http_io_error_count();

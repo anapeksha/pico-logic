@@ -1,9 +1,4 @@
-#[cfg(not(wifi_diagnostic))]
-use crate::config::*;
-#[cfg(wifi_diagnostic)]
-mod diagnostic_wifi {
-    include!(concat!(env!("OUT_DIR"), "/wifi-diagnostic.rs"));
-}
+use crate::config::{AP_ADDRESS, PASSWORD, SSID};
 use embassy_executor::Spawner;
 use embassy_net::{Stack, StackResources};
 use embassy_rp::{
@@ -24,7 +19,6 @@ async fn radio(runner: cyw43::Runner<'static, cyw43::SpiBus<Output<'static>, Rad
 async fn net(mut runner: embassy_net::Runner<'static, cyw43::NetDriver<'static>>) -> ! {
     runner.run().await
 }
-#[cfg(not(wifi_diagnostic))]
 #[embassy_executor::task]
 async fn dhcp(stack: Stack<'static>) {
     let cfg = leasehund::DhcpConfigBuilder::<1>::new()
@@ -51,6 +45,8 @@ pub struct Resources {
     pub dio: embassy_rp::Peri<'static, peripherals::PIN_24>,
     pub clk: embassy_rp::Peri<'static, peripherals::PIN_29>,
 }
+/// Start the WPA2 access point and its local DHCP server.
+/// No station connection, DNS service or internet forwarding is configured.
 pub async fn start(spawner: Spawner, r: Resources, seed: u64) -> Stack<'static> {
     let power = Output::new(r.power, Level::Low);
     let cs = Output::new(r.cs, Level::High);
@@ -82,9 +78,6 @@ pub async fn start(spawner: Spawner, r: Resources, seed: u64) -> Stack<'static> 
         .set_power_management(cyw43::PowerManagementMode::None)
         .await;
     static NET: StaticCell<StackResources<4>> = StaticCell::new();
-    #[cfg(wifi_diagnostic)]
-    let cfg = embassy_net::Config::dhcpv4(Default::default());
-    #[cfg(not(wifi_diagnostic))]
     let cfg = embassy_net::Config::ipv4_static(embassy_net::StaticConfigV4 {
         address: embassy_net::Ipv4Cidr::new(AP_ADDRESS, 24),
         gateway: None,
@@ -92,55 +85,11 @@ pub async fn start(spawner: Spawner, r: Resources, seed: u64) -> Stack<'static> 
     });
     let (stack, runner) = embassy_net::new(device, cfg, NET.init(StackResources::new()), seed);
     spawner.spawn(net(runner).unwrap());
-    #[cfg(wifi_diagnostic)]
-    {
-        crate::diagnostics::set_ap_ready(false);
-        use embassy_time::{Duration, with_timeout};
-        defmt::info!("Diagnostic Wi-Fi: joining LAN (credentials withheld)");
-        assert!(
-            matches!(
-                with_timeout(
-                    Duration::from_secs(30),
-                    control.join(
-                        diagnostic_wifi::SSID,
-                        cyw43::JoinOptions::new(diagnostic_wifi::PASSWORD.as_bytes()),
-                    )
-                )
-                .await,
-                Ok(Ok(()))
-            ),
-            "Diagnostic Wi-Fi join failed or timed out"
-        );
-        assert!(
-            with_timeout(Duration::from_secs(30), stack.wait_config_up())
-                .await
-                .is_ok(),
-            "Diagnostic DHCP timed out"
-        );
-        let address = stack
-            .config_v4()
-            .expect("DHCP configuration missing")
-            .address
-            .address();
-        let octets = address.octets();
-        crate::diagnostics::set_network_address(core::net::Ipv4Addr::from(octets));
-        defmt::info!(
-            "Diagnostic Wi-Fi ready at http://{}.{}.{}.{}/",
-            octets[0],
-            octets[1],
-            octets[2],
-            octets[3]
-        );
-    }
-    #[cfg(not(wifi_diagnostic))]
-    {
-        control.start_ap_wpa2(SSID, PASSWORD, 6).await;
-        crate::diagnostics::set_ap_ready(true);
-        crate::diagnostics::set_network_address(AP_ADDRESS);
-        #[cfg(feature = "defmt")]
-        defmt::info!("WPA2 AP PicoLogic ready at http://192.168.4.1/");
-        spawner.spawn(dhcp(stack).unwrap());
-    }
+    control.start_ap_wpa2(SSID, PASSWORD, 6).await;
+    spawner.spawn(dhcp(stack).unwrap());
+    crate::diagnostics::set_ap_ready(true);
+    #[cfg(feature = "defmt")]
+    defmt::info!("WPA2 AP PicoLogic ready at http://192.168.4.1/");
     // The radio task owns the driver; dropping the setup control handle does not stop it.
     stack
 }
