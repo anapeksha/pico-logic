@@ -1,4 +1,48 @@
+import { curveStepAfter, line } from "d3-shape";
+
 export type PackedPoint = { x: number; bits: number };
+
+/**
+ * Project one physical channel into the overlay's sample/pixel coordinate system.
+ * Drop plateau duplicates before D3 builds the step-after path; keep both viewport
+ * endpoints and every transition, including extrema sharing a pixel timestamp.
+ */
+export function tracePath(
+  points: readonly PackedPoint[],
+  channel: number,
+  row: number,
+  start: number,
+  span: number,
+  plotWidth: number,
+): string {
+  if (
+    !points.length ||
+    !Number.isFinite(start) ||
+    !Number.isFinite(span) ||
+    !Number.isFinite(plotWidth) ||
+    span <= 0 ||
+    plotWidth <= 0
+  )
+    return "";
+
+  const mask = 1 << channel;
+  const trace: PackedPoint[] = [];
+  let previous = -1;
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
+    const bit = point.bits & mask;
+    // Step-after needs the new state at its original x, not the plateau's last x.
+    if (i === 0 || i === points.length - 1 || bit !== previous)
+      trace.push({ x: point.x, bits: bit });
+    previous = bit;
+  }
+  return (
+    line<PackedPoint>()
+      .x((point) => 80 + ((point.x - start) / span) * plotWidth)
+      .y((point) => 40 + row * 48 + (point.bits ? 0 : 23))
+      .curve(curveStepAfter)(trace) ?? ""
+  );
+}
 const BLOCK = 256;
 
 /** Immutable capture buffers only. One linear build; subsequent queries skip whole blocks. */

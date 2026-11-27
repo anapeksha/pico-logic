@@ -11,12 +11,12 @@ import solid from "@solidjs/vite-plugin";
 
 const rootDir = import.meta.dirname;
 const license = readFileSync(path.resolve(rootDir, "src/components/ui/LICENSE"), "utf8");
-const chartRoot = path.resolve(rootDir, "node_modules/@wsagency/radix2solid-charts");
+
 const productionNotice = [
   license,
   readFileSync(path.resolve(rootDir, "node_modules/@lucide/solid/LICENSE"), "utf8"),
-  readFileSync(path.join(chartRoot, "LICENSE"), "utf8"),
-  readFileSync(path.join(chartRoot, "NOTICE"), "utf8"),
+  readFileSync(path.resolve(rootDir, "node_modules/d3-shape/LICENSE"), "utf8"),
+  readFileSync(path.resolve(rootDir, "node_modules/d3-path/LICENSE"), "utf8"),
 ].join("\n\n");
 
 export default defineConfig(({ command, mode }) => {

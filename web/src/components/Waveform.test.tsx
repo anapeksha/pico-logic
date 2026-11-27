@@ -118,19 +118,19 @@ it("filters sidebar-disabled channels, preserves preferences, and reorders enabl
   flushPaint();
   expect(screen.queryByLabelText("D1 name")).toBeNull();
   expect(document.querySelector(".channel-trace-1")).toBeNull();
-  expect(document.querySelectorAll(".channel-trace path.recharts-line-curve")).toHaveLength(7);
+  expect(document.querySelectorAll(".channel-trace path.waveform-trace")).toHaveLength(7);
   text.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Move D2 up" }));
   expect(text.mock.calls.some((args) => args[0] === "D2" && args[2] === 50)).toBe(true);
   setMask(255);
   flushPaint();
   expect((screen.getByLabelText("D1 name") as HTMLInputElement).value).toBe("RX");
-  expect(document.querySelectorAll(".channel-trace path.recharts-line-curve")).toHaveLength(8);
+  expect(document.querySelectorAll(".channel-trace path.waveform-trace")).toHaveLength(8);
   expect(capture.channel_mask).toBe(255);
   setMask(0);
   flushPaint();
   expect(screen.queryByLabelText("D0 name")).toBeNull();
-  expect(document.querySelectorAll(".channel-trace path.recharts-line-curve")).toHaveLength(0);
+  expect(document.querySelectorAll(".channel-trace path.waveform-trace")).toHaveLength(0);
 });
 
 it("places and drags cursor A without panning and clamps to the capture", () => {
@@ -143,7 +143,6 @@ it("places and drags cursor A without panning and clamps to the capture", () => 
   pointer(canvas, "pointermove", 440);
   pointer(canvas, "pointerup", 440);
   expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("500");
-  expect((screen.getByLabelText("Pan samples") as HTMLInputElement).value).toBe("0");
   pointer(canvas, "pointerdown", 440);
   pointer(canvas, "pointermove", 1000);
   pointer(canvas, "pointerup", 1000);
@@ -172,9 +171,93 @@ it("pans the background after zoom without moving cursors", () => {
   pointer(canvas, "pointerdown", 600);
   pointer(canvas, "pointermove", 420);
   pointer(canvas, "pointerup", 420);
-  expect((screen.getByLabelText("Pan samples") as HTMLInputElement).value).toBe("375");
   expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("");
+  pointer(canvas, "pointerdown", 80);
+  pointer(canvas, "pointerup", 80);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("375");
 });
+it("clamps drag and keyboard panning to both capture boundaries without a slider", () => {
+  renderWaveform(() => <Waveform capture={capture} />);
+  const canvas = screen.getByLabelText(/Eight digital/);
+  expect(screen.queryByRole("slider")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Zoom +" }));
+  pointer(canvas, "pointerdown", 600);
+  pointer(canvas, "pointermove", -2000);
+  pointer(canvas, "pointerup", -2000);
+  pointer(canvas, "pointerdown", 800);
+  pointer(canvas, "pointerup", 800);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("999");
+  fireEvent.click(screen.getByRole("button", { name: "Zoom +" }));
+  pointer(canvas, "pointerdown", 300);
+  pointer(canvas, "pointermove", 3000);
+  pointer(canvas, "pointerup", 3000);
+  pointer(canvas, "pointerdown", 80);
+  pointer(canvas, "pointerup", 80);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("0");
+  fireEvent.keyDown(canvas, { key: "End" });
+  pointer(canvas, "pointerdown", 800);
+  pointer(canvas, "pointerup", 800);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("999");
+  fireEvent.keyDown(canvas, { key: "Home" });
+  fireEvent.keyDown(canvas, { key: "ArrowRight" });
+  pointer(canvas, "pointerdown", 80);
+  pointer(canvas, "pointerup", 80);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("25");
+  fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+  fireEvent.keyDown(canvas, { key: "End" });
+  pointer(canvas, "pointerdown", 80);
+  pointer(canvas, "pointerup", 80);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("0");
+});
+
+it("zooms around the wheel position and supports horizontal or Shift-scroll panning", () => {
+  renderWaveform(() => <Waveform capture={capture} />);
+  const canvas = screen.getByLabelText(/Eight digital/);
+  const wheel = (deltaX: number, deltaY: number, shiftKey = false) => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaX,
+      deltaY,
+      shiftKey,
+    });
+    Object.defineProperty(event, "offsetX", { value: 440 });
+    fireEvent(canvas, event);
+    expect(event.defaultPrevented).toBe(true);
+  };
+  wheel(0, -100);
+  pointer(canvas, "pointerdown", 80);
+  pointer(canvas, "pointerup", 80);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("100");
+  wheel(720, 0);
+  pointer(canvas, "pointerdown", 800);
+  pointer(canvas, "pointerup", 800);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("999");
+  wheel(0, -720, true);
+  pointer(canvas, "pointerdown", 80);
+  pointer(canvas, "pointerup", 80);
+  expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("0");
+});
+
+it("coalesces viewport events into one path rebuild and skips rebuilds for cursors", () => {
+  const points = vi.spyOn(PackedSummary.prototype, "points");
+  renderWaveform(() => <Waveform capture={capture} />);
+  points.mockClear();
+  const zoom = screen.getByRole("button", { name: "Zoom +" });
+  for (let i = 0; i < 3; i++) {
+    domFireEvent.click(zoom);
+    flush();
+  }
+  expect(points).not.toHaveBeenCalled();
+  flushPaint();
+  expect(points).toHaveBeenCalledTimes(1);
+  points.mockClear();
+  const canvas = screen.getByLabelText(/Eight digital/);
+  pointer(canvas, "pointerdown", 260);
+  pointer(canvas, "pointerup", 260);
+  expect(points).not.toHaveBeenCalled();
+});
+
 it("labels marker with actual trigger mode, not a source kind", () => {
   renderWaveform(() => <Waveform capture={capture} />);
   expect(text.mock.calls.some((args) => args[0] === "T: level")).toBe(true);
@@ -201,7 +284,7 @@ it("renames and recolors a lane while retaining the input and physical channel i
     target: { value: "#ff0000" },
   });
   expect(
-    document.querySelector(".channel-trace-0 path.recharts-line-curve")?.getAttribute("stroke"),
+    document.querySelector(".channel-trace-0 path.waveform-trace")?.getAttribute("stroke"),
   ).toBe("#ff0000");
   expect(strokes).not.toContain("#ff0000");
   expect(capture.channel_mask).toBe(255);
@@ -245,7 +328,7 @@ it("draws real UART decode intervals, toggles annotations, and preserves cursor 
   };
   renderWaveform(() => <Waveform capture={data} events={uart(samples, 10000, 0, 1000)} />);
   expect(text.mock.calls.some((args) => args[0] === "UART 0xa5")).toBe(true);
-  const path = document.querySelector(".channel-trace-0 path.recharts-line-curve");
+  const path = document.querySelector(".channel-trace-0 path.waveform-trace");
   expect(path?.getAttribute("d")).toContain("190.769,40L190.769,63");
   const canvas = screen.getByLabelText(/Eight digital/);
   pointer(canvas, "pointerdown", 260);
@@ -296,7 +379,7 @@ it("bounds dense annotation labels by visible pixel width without per-event DOM 
   expect(labels.length).toBeGreaterThan(0);
   expect(labels.length).toBeLessThanOrEqual(Math.floor((800 - 80) / 100));
   expect(container.querySelectorAll("canvas").length).toBe(1);
-  const paths = container.querySelectorAll(".channel-trace path.recharts-line-curve");
+  const paths = container.querySelectorAll(".channel-trace path.waveform-trace");
   expect(paths).toHaveLength(8);
   for (const path of paths) {
     const d = path.getAttribute("d") ?? "";
