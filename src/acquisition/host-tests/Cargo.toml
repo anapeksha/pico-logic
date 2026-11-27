@@ -1,0 +1,20 @@
+[package]
+name = "acquisition-program-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone host harness: does not change the firmware workspace or HAL features.
+# Override the inherited embedded target with --target <host-triple> and use
+# --target-dir target/acquisition-host-tests to isolate harness build artifacts.
+[workspace]
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+pio = "=0.3.0"
+protocol = { path = "../../../crates/protocol" }
+
+[profile.test]
+opt-level = 2
