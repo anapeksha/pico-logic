@@ -1,0 +1,10 @@
+[
+  {
+    "label": "Pico Logic: start DAP server",
+    "command": "probe-rs",
+    "args": ["dap-server", "--ip", "127.0.0.1", "--port", "50000"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "allow_concurrent_runs": false,
+    "reveal": "always"
+  }
+]

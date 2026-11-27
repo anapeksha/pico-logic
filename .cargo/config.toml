@@ -1,0 +1,20 @@
+[env]
+# Default firmware log filter; only applies when the defmt feature is enabled.
+DEFMT_LOG = "info"
+
+[build]
+# RP2350 Arm Cortex-M33 with hardware floating point, not the RP2040 target.
+# Host tests must override this default with --target <host-triple>.
+target = "thumbv8m.main-none-eabihf"
+
+[target."thumbv8m.main-none-eabihf"]
+# Place the descending stack below statics so overflow cannot overwrite them first.
+linker = "flip-link"
+# Pass the built ELF to cargo-embed for SWD flashing and RTT via Embed.toml.
+runner = "cargo embed --path"
+# build.rs adds -Tdefmt.x only when logging is enabled.
+rustflags = [
+    "-C", "link-arg=--nmagic", # Avoid page-alignment padding in the firmware image.
+    "-C", "link-arg=-Tlink.x", # Cortex-M runtime layout using the prepared memory.x.
+    "-C", "target-cpu=cortex-m33" # Generate instructions for the RP2350 Arm core.
+]

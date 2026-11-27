@@ -1,0 +1,50 @@
+{
+  "format_on_save": "on",
+  "languages": {
+    "Rust": {
+      "formatter": "language_server",
+    },
+    "TypeScript": {
+      "formatter": {
+        "external": {
+          "command": "./web/node_modules/.bin/prettier",
+          "arguments": ["--stdin-filepath", "{buffer_path}"],
+        },
+      },
+    },
+    "TSX": {
+      "formatter": {
+        "external": {
+          "command": "./web/node_modules/.bin/prettier",
+          "arguments": ["--stdin-filepath", "{buffer_path}"],
+        },
+      },
+    },
+    "JavaScript": {
+      "formatter": {
+        "external": {
+          "command": "./web/node_modules/.bin/prettier",
+          "arguments": ["--stdin-filepath", "{buffer_path}"],
+        },
+      },
+    },
+    "CSS": {
+      "formatter": {
+        "external": {
+          "command": "./web/node_modules/.bin/prettier",
+          "arguments": ["--stdin-filepath", "{buffer_path}"],
+        },
+      },
+    },
+  },
+  "lsp": {
+    "rust-analyzer": {
+      "initialization_options": {
+        "check": {
+          "target": "thumbv8m.main-none-eabihf",
+          "allTargets": false,
+        },
+      },
+    },
+  },
+}

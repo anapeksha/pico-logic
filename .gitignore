@@ -1,0 +1,21 @@
+# Local editor/OS state and private diagnostic credentials.
+.DS_Store
+.env
+.env.*
+!.env.example
+wifi-diagnostic.json
+*.elf
+*.uf2
+
+# Workspace member libraries use the root Cargo.lock; standalone host tests keep theirs.
+/crates/*/Cargo.lock
+
+**/*.rs.bk
+.#*
+.gdb_history
+.DS_Store
+
+target/
+node_modules/
+/dist/
+/web/dist/

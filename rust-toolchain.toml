@@ -1,0 +1,7 @@
+[toolchain]
+channel = "stable"
+# Install the formatter and linter used by local checks and CI alongside stable.
+components = ["rustfmt", "clippy"]
+# Add the firmware standard-library artifacts; host tests use the native target.
+# flip-link and cargo-embed are separate tools, not rustup components.
+targets = ["thumbv8m.main-none-eabihf"]
