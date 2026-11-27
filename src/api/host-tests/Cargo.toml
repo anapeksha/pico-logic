@@ -1,0 +1,29 @@
+[package]
+name = "api-host-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Keep std/Tokio test features separate from the firmware workspace.
+# Override the inherited embedded target with --target <host-triple> and use
+# --target-dir target/api-host-tests to isolate harness build artifacts.
+[workspace]
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+protocol = { path = "../../../crates/protocol" }
+capture-format = { path = "../../../crates/capture-format" }
+embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
+embassy-net = { version = "0.9.1", features = ["tcp", "proto-ipv4", "medium-ethernet"] }
+embassy-sync = "0.8"
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
+critical-section = { version = "1", features = ["std"] }
+picoserve = { version = "0.19", features = ["embassy", "tokio", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde-json-core = "0.6"
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time"] }

@@ -1,0 +1,325 @@
+//! Standalone host compilation of the production API, not a handler reimplementation.
+#![allow(dead_code)]
+
+#[path = "../mod.rs"]
+mod api;
+#[path = "../../config.rs"]
+mod config;
+#[path = "../../diagnostics.rs"]
+mod diagnostics;
+#[path = "../../error.rs"]
+mod error;
+
+// Hardware flash and asset delivery are outside this HTTP-only harness.
+mod storage {
+    #[derive(Default)]
+    pub struct Storage {
+        pub error: Option<&'static str>,
+    }
+    impl Storage {
+        pub async fn save(&mut self, config: protocol::CaptureConfig) -> Result<(), &'static str> {
+            config.validate().map_err(|_| "invalid configuration")
+        }
+    }
+}
+mod web {
+    pub mod assets {
+        pub fn build<R: picoserve::routing::PathRouter>(
+            router: picoserve::Router<R>,
+        ) -> picoserve::Router<R> {
+            router
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    struct Reply {
+        status: u16,
+        headers: String,
+        body: Vec<u8>,
+    }
+    impl Reply {
+        fn json(&self) -> Value {
+            serde_json::from_slice(&self.body).unwrap()
+        }
+        fn error(&self, status: u16) {
+            assert_eq!(
+                self.status,
+                status,
+                "{}",
+                String::from_utf8_lossy(&self.body)
+            );
+            assert!(self.json()["error"].is_string());
+            assert!(
+                self.headers
+                    .to_ascii_lowercase()
+                    .contains("cache-control: no-store")
+            );
+        }
+    }
+
+    async fn request(method: &str, path: &str, body: &[u8]) -> Reply {
+        eprintln!("{method} {path} ({} bytes)", body.len());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let app = api::http::router();
+            let config = picoserve::Config::new(picoserve::Timeouts {
+                start_read_request: embassy_time::Duration::from_secs(2),
+                persistent_start_read_request: embassy_time::Duration::from_secs(2),
+                read_request: embassy_time::Duration::from_secs(2),
+                write: embassy_time::Duration::from_secs(2),
+            });
+            let mut buffer = [0; 4096];
+            picoserve::Server::new_tokio(&app, &config, &mut buffer)
+                .serve(socket)
+                .await
+                .unwrap();
+        };
+        let client = async {
+            let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+            socket.write_all(format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).await.unwrap();
+            socket.write_all(body).await.unwrap();
+            socket.shutdown().await.unwrap();
+            let mut bytes = Vec::new();
+            socket.read_to_end(&mut bytes).await.unwrap();
+            let split = bytes.windows(4).position(|b| b == b"\r\n\r\n").unwrap();
+            let headers = String::from_utf8(bytes[..split].to_vec()).unwrap();
+            let status = headers.split_whitespace().nth(1).unwrap().parse().unwrap();
+            Reply {
+                status,
+                headers,
+                body: bytes[split + 4..].to_vec(),
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(server, client).1
+        })
+        .await
+        .expect("host HTTP exchange timed out")
+    }
+
+    fn config_body() -> Value {
+        json!({"sample_rate": 1_000_000, "sample_count": 65536, "channel_mask": 255,
+            "trigger": {"mode": "immediate", "channel": 0, "level": 1, "value": 0,
+                "mask": 255, "pretrigger_percent": 0, "timeout_ms": 0}})
+    }
+
+    // One sequential scenario owns the production global state and counter deltas.
+    #[test]
+    fn actual_http_contract() {
+        // Debug builds of the monomorphized embedded router need more than the
+        // default libtest thread stack, including when constructing its future.
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(http_contract());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    async fn http_contract() {
+        api::STATE.lock().await.storage = Some(storage::Storage::default());
+        let requests = diagnostics::http_request_count();
+        let handler_errors = diagnostics::http_handler_error_count();
+        let io_errors = diagnostics::http_io_error_count();
+        let valid = serde_json::to_vec(&config_body()).unwrap();
+        let mut padded = valid.clone();
+        padded.resize(1024, b' ');
+        assert_eq!(
+            request("PUT", "/api/v1/capture/config", &padded)
+                .await
+                .status,
+            200
+        );
+        padded.push(b' ');
+        request("PUT", "/api/v1/capture/config", &padded)
+            .await
+            .error(413);
+        for body in [b"{".as_slice(), b"{}", b"null", b"[]", b"{} trailing"] {
+            request("PUT", "/api/v1/capture/config", body)
+                .await
+                .error(400);
+        }
+        let mut trailing = valid.clone();
+        trailing.extend_from_slice(b" x");
+        request("PUT", "/api/v1/capture/config", &trailing)
+            .await
+            .error(400);
+        request("GET", "/api/v1/missing", b"").await.error(404);
+        request("GET", "/missing", b"").await.error(404);
+        for (field, value) in [
+            ("sample_rate", 123),
+            ("sample_count", 0),
+            ("sample_count", 3),
+            ("sample_count", 131076),
+            ("channel_mask", 0),
+        ] {
+            let mut body = config_body();
+            body[field] = json!(value);
+            request(
+                "PUT",
+                "/api/v1/capture/config",
+                &serde_json::to_vec(&body).unwrap(),
+            )
+            .await
+            .error(422);
+        }
+        let mut body = config_body();
+        body["trigger"]["pretrigger_percent"] = json!(1);
+        request(
+            "PUT",
+            "/api/v1/capture/config",
+            &serde_json::to_vec(&body).unwrap(),
+        )
+        .await
+        .error(422);
+        body["trigger"]["level"] = json!(2);
+        request(
+            "PUT",
+            "/api/v1/capture/config",
+            &serde_json::to_vec(&body).unwrap(),
+        )
+        .await
+        .error(400);
+        {
+            let mut s = api::STATE.lock().await;
+            s.state = protocol::CaptureState::Armed;
+            s.capture_id = 7;
+        }
+        request("PUT", "/api/v1/capture/config", &valid)
+            .await
+            .error(409);
+        request("POST", "/api/v1/capture/stop", b"")
+            .await
+            .error(400);
+        request("POST", "/api/v1/capture/stop?capture_id=abc", b"")
+            .await
+            .error(400);
+        request("POST", "/api/v1/capture/stop?capture_id=6", b"")
+            .await
+            .error(409);
+        assert!(!api::ABORT.signaled());
+        let ack = request("POST", "/api/v1/capture/stop?capture_id=7", b"").await;
+        assert_eq!(ack.status, 202);
+        assert_eq!(ack.json()["capture_id"], 7);
+        assert_eq!(ack.json()["stop_requested"], true);
+        assert!(api::ABORT.signaled());
+        assert_eq!(api::STATE.lock().await.state, protocol::CaptureState::Armed);
+        request(
+            "GET",
+            "/api/v1/capture/data?capture_id=7&offset=0&length=4",
+            b"",
+        )
+        .await
+        .error(409);
+        {
+            let mut s = api::STATE.lock().await;
+            s.state = protocol::CaptureState::Complete;
+            s.capture_config = Some(protocol::CaptureConfig {
+                sample_count: 131072,
+                ..s.config
+            });
+            s.generation = 9;
+            s.captured_samples = 131072;
+            s.trigger_index = Some(12);
+            let buffer = Box::leak(Box::new(api::CaptureBuffer(
+                [0; protocol::MAX_SAMPLE_COUNT],
+            )));
+            for (i, b) in buffer.0.iter_mut().enumerate() {
+                *b = i as u8;
+            }
+            s.buffer = Some(buffer);
+        }
+        let mut changed = config_body();
+        changed["sample_rate"] = json!(500000);
+        changed["sample_count"] = json!(4);
+        changed["channel_mask"] = json!(3);
+        assert_eq!(
+            request(
+                "PUT",
+                "/api/v1/capture/config",
+                &serde_json::to_vec(&changed).unwrap()
+            )
+            .await
+            .status,
+            200
+        );
+        let configured = request("GET", "/api/v1/capture/config", b"").await.json();
+        assert_eq!(configured["sample_rate"], 500000);
+        let status = request("GET", "/api/v1/capture/status", b"").await.json();
+        assert_eq!(status["complete"], true);
+        assert_eq!(status["actual_sample_rate"], 1000000);
+        assert_eq!(status["sample_count"], 131072);
+        for query in [
+            "capture_id=6&offset=0&length=4",
+            "capture_id=7&offset=131072&length=1",
+            "capture_id=7&offset=0&length=0",
+            "capture_id=7&offset=no&length=1",
+        ] {
+            request("GET", &format!("/api/v1/capture/data?{query}"), b"")
+                .await
+                .error(if query.starts_with("capture_id=6") {
+                    409
+                } else {
+                    400
+                });
+        }
+        for (offset, length, expected) in [(0, usize::MAX, 65536), (131068, 100, 4)] {
+            let reply = request(
+                "GET",
+                &format!("/api/v1/capture/data?capture_id=7&offset={offset}&length={length}"),
+                b"",
+            )
+            .await;
+            assert_eq!(reply.status, 200);
+            let (header, prefix_len) = capture_format::Header::decode(&reply.body).unwrap();
+            assert_eq!(capture_format::decode_chunk(&reply.body).unwrap().0, header);
+            assert!(reply.headers.to_ascii_lowercase().contains(&format!(
+                "content-length: {}",
+                prefix_len + expected as usize
+            )));
+            assert_eq!(header.id, 7);
+            assert_eq!(header.generation, 9);
+            assert_eq!(header.sample_rate, 1000000);
+            assert_eq!(header.channel_mask, 255);
+            assert_eq!(header.trigger_index, Some(12));
+            assert_eq!(header.total, 131072);
+            assert_eq!(header.offset, offset as u32);
+            assert_eq!(header.payload_len, expected);
+            assert_eq!(reply.body.len(), prefix_len + expected as usize);
+            assert!(
+                reply
+                    .headers
+                    .to_ascii_lowercase()
+                    .contains("cache-control: no-store")
+            );
+            for (i, byte) in reply.body[prefix_len..].iter().enumerate() {
+                assert_eq!(*byte, (offset + i) as u8);
+            }
+        }
+        let device = request("GET", "/api/v1/device", b"").await.json();
+        assert_eq!(device["max_capture_samples"], protocol::MAX_SAMPLE_COUNT);
+        let status = request("GET", "/api/v1/status", b"").await.json();
+        assert_eq!(status["actual_sample_rate"], 1000000);
+        let counters = request("GET", "/api/v1/diagnostics", b"").await.json();
+        assert_eq!(counters["http_request_count"], requests + 35);
+        assert_eq!(counters["http_handler_error_count"], handler_errors);
+        assert_eq!(counters["http_io_error_count"], io_errors);
+        assert_eq!(diagnostics::http_request_count() - requests, 35);
+        assert_eq!(diagnostics::http_handler_error_count(), handler_errors);
+        assert_eq!(diagnostics::http_io_error_count(), io_errors);
+    }
+}
