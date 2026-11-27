@@ -1,0 +1,94 @@
+name: CI Checks
+
+on:
+  push:
+  pull_request:
+  # Required checks must also run for commits produced by GitHub's merge queue.
+  merge_group:
+    types: [checks_requested]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  # Keep this check name stable: select "verify" as the required ruleset status check.
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv8m.main-none-eabihf
+          components: rustfmt, clippy, llvm-tools-preview
+      - name: Install flip-link
+        run: cargo install flip-link --version 0.1.12 --locked
+      - name: Web checks and single-file build
+        run: |
+          npm --prefix web ci
+          npm --prefix web run typecheck
+          npm --prefix web run format:check
+          npm --prefix web test
+          npm --prefix web run build
+      - name: Rust formatting, lint and release build
+        # An empty value still opts in: unset it to exclude diagnostic credentials.
+        run: |
+          unset PICO_WIFI_DIAGNOSTIC_CONFIG
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-features -- --deny=warnings
+          cargo clippy --locked --no-default-features -- --deny=warnings
+          cargo build --locked
+          cargo build --release --locked --no-default-features
+      - name: Host tests (override embedded default target)
+        run: |
+          unset PICO_WIFI_DIAGNOSTIC_CONFIG
+          HOST="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo test --locked -p protocol -p capture-format --target "$HOST"
+          cargo test --locked --manifest-path src/acquisition/host-tests/Cargo.toml --target "$HOST" --target-dir "$CARGO_TARGET_DIR/acquisition-host-tests"
+          cargo test --locked --manifest-path src/api/host-tests/Cargo.toml --target "$HOST" --target-dir "$CARGO_TARGET_DIR/api-host-tests"
+      - name: Build pinned upstream converter locally (no USB required)
+        run: |
+          mkdir -p target/tools
+          git clone https://github.com/raspberrypi/picotool.git target/tools/picotool-src
+          git -C target/tools/picotool-src checkout --detach a7eb3988f0645239185fadb4e25d8279478c2dbb
+          git clone https://github.com/raspberrypi/pico-sdk.git target/tools/pico-sdk
+          git -C target/tools/pico-sdk checkout --detach a1438dff1d38bd9c65dbd693f0e5db4b9ae91779
+          cmake -S target/tools/picotool-src -B target/tools/picotool-build -DPICO_SDK_PATH="$GITHUB_WORKSPACE/target/tools/pico-sdk" -DPICOTOOL_NO_LIBUSB=1
+          cmake --build target/tools/picotool-build --parallel 2
+      - name: Convert RP2350 Arm Secure UF2
+        run: |
+          target/tools/picotool-build/picotool uf2 convert "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic" -t elf "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic.uf2" -t uf2 --family 0xe48bff59
+          target/tools/picotool-build/picotool info "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic.uf2"
+      - name: ELF section report
+        run: |
+          HOST="$(rustc -vV | sed -n 's/^host: //p')"
+          "$(rustc --print sysroot)/lib/rustlib/$HOST/bin/llvm-size" -A "$CARGO_TARGET_DIR/thumbv8m.main-none-eabihf/release/pico-logic"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pico-logic-rp2350-arm-s
+          if-no-files-found: error
+          path: |
+            ${{ env.CARGO_TARGET_DIR }}/thumbv8m.main-none-eabihf/release/pico-logic
+            ${{ env.CARGO_TARGET_DIR }}/thumbv8m.main-none-eabihf/release/pico-logic.uf2
