@@ -29,7 +29,7 @@ const Slider = (props: SliderProps) => {
         props.class,
       )}
     >
-      <SdkSliderControl class="relative flex min-h-[24px] w-full touch-none items-center px-[6px] select-none data-disabled:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-40 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col data-[orientation=vertical]:px-0 data-[orientation=vertical]:py-[6px]">
+      <SdkSliderControl class="relative flex min-h-[24px] w-full touch-none items-center px-[6px] select-none data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-40 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col data-[orientation=vertical]:px-0 data-[orientation=vertical]:py-[6px] data-disabled:opacity-50">
         <SdkSliderTrack class="relative grow rounded-full bg-muted select-none data-[orientation=horizontal]:h-[4px] data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-[4px]">
           <SdkSliderIndicator class="bg-primary data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full" />
           <For each={Array.from({ length: thumbCount() }, (_, index) => index)}>

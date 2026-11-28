@@ -1,4 +1,5 @@
 import { ChevronDown } from "@lucide/solid";
+// Icons from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors.
 import type { JSX } from "@solidjs/web";
 import { type ComponentProps } from "@solidjs/web";
 import {
@@ -41,7 +42,7 @@ const AccordionTrigger = (props: AccordionTriggerProps) => {
     <SdkAccordionHeader class="flex">
       <SdkAccordionTrigger
         class={cn(
-          "group/accordion-trigger relative flex flex-1 items-start justify-between rounded-lg border border-transparent py-2.5 text-left text-sm font-medium transition-all outline-none hover:underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:after:border-ring disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground",
+          "group/accordion-trigger relative flex flex-1 items-start justify-between rounded-md border border-transparent py-4 text-left text-sm font-medium transition-all outline-none hover:underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:after:border-ring disabled:pointer-events-none disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground data-disabled:pointer-events-none data-disabled:opacity-50",
           props.class,
         )}
         {...others}
@@ -65,12 +66,12 @@ const AccordionContent = (props: AccordionContentProps) => {
   const others = omit(props, "class", "children");
   return (
     <SdkAccordionPanel
-      class="data-ending-style:animate-accordion-up data-open:animate-accordion-down overflow-hidden text-sm"
+      class="overflow-hidden text-sm data-ending-style:animate-accordion-up data-open:animate-accordion-down"
       {...others}
     >
       <div
         class={cn(
-          "h-(--accordion-panel-height) pt-0 pb-2.5 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
+          "h-(--accordion-panel-height) pt-0 pb-4 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
           props.class,
         )}
         data-slot="accordion-content-inner"

@@ -15,7 +15,7 @@ const FieldSet = (props: FieldSetProps) => (
     data-slot="field-set"
     {...props}
     class={cn(
-      "flex flex-col gap-4 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
+      "flex flex-col gap-6 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
       props.class,
     )}
   />
@@ -33,7 +33,7 @@ const FieldLegend = (props: FieldLegendProps) => {
       data-slot="field-legend"
       data-variant={props.variant ?? "legend"}
       class={cn(
-        "mb-1.5 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base",
+        "mb-3 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base",
         props.class,
       )}
       {...others}
@@ -50,21 +50,21 @@ const FieldGroup = (props: FieldGroupProps) => (
     data-slot="field-group"
     {...props}
     class={cn(
-      "group/field-group @container/field-group flex w-full flex-col gap-5 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-4",
+      "group/field-group @container/field-group flex w-full flex-col gap-7 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-4",
       props.class,
     )}
   />
 );
 
-const fieldVariants = cva("group/field gap-2 data-[invalid=true]:text-destructive flex w-full", {
+// Hidden labels/descriptions must retain their 1px clipping width, including on mobile.
+const fieldVariants = cva("group/field gap-3 data-[invalid=true]:text-destructive flex w-full", {
   variants: {
     orientation: {
-      vertical:
-        "flex-col [&>.sr-only]:w-auto [&>:where(:not([popover],[data-presentation]))]:w-full",
+      vertical: "flex-col [&>:where(:not([popover],[data-presentation],.sr-only))]:w-full",
       horizontal:
         "flex-row items-center has-[>[data-slot=field-content]]:items-start *:data-[slot=field-label]:flex-auto has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
       responsive:
-        "flex-col @md/field-group:flex-row @md/field-group:items-center @md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:*:data-[slot=field-label]:flex-auto [&>.sr-only]:w-auto [&>:where(:not([popover],[data-presentation]))]:w-full @md/field-group:[&>:where(:not([popover],[data-presentation]))]:w-auto @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
+        "flex-col @md/field-group:flex-row @md/field-group:items-center @md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:*:data-[slot=field-label]:flex-auto [&>:where(:not([popover],[data-presentation],.sr-only))]:w-full @md/field-group:[&>:where(:not([popover],[data-presentation],.sr-only))]:w-auto @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
     },
   },
   defaultVariants: {
@@ -98,7 +98,7 @@ const FieldContent = (props: FieldContentProps) => (
   <div
     data-slot="field-content"
     {...props}
-    class={cn("group/field-content flex flex-1 flex-col gap-0.5 leading-snug", props.class)}
+    class={cn("group/field-content flex flex-1 flex-col gap-1 leading-snug", props.class)}
   />
 );
 
@@ -111,7 +111,7 @@ const FieldLabel = (props: FieldLabelProps) => (
     data-slot="field-label"
     {...props}
     class={cn(
-      "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-2.5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10",
+      "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[>[data-slot=field]]:rounded-md has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-3 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10",
       "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col",
       props.class,
     )}
