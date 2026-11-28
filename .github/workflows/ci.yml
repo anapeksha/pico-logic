@@ -64,6 +64,18 @@ jobs:
           npm --prefix web run format:check
           npm --prefix web test
           npm --prefix web run build
+      - name: Production browser accessibility checks
+        run: |
+          npm --prefix web exec -- playwright install --with-deps chromium
+          npm --prefix web run test:a11y
+      - name: Upload accessibility diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-a11y-report
+          path: target/playwright-a11y/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Rust formatting, lint and release build
         run: |
           cargo fmt --all -- --check
