@@ -662,7 +662,7 @@ it("loads network setup only on demand, validates credentials, and clears a save
   await screen.findByText("Device connected");
   expect(mock.mock.calls.some(([url]) => String(url).includes("/network"))).toBe(false);
   fireEvent.click(screen.getByRole("tab", { name: "Device & status" }));
-  fireEvent.click(screen.getByRole("button", { name: "Load network setup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Wi-Fi setup" }));
   const password = await screen.findByLabelText("Wi-Fi password");
   expect(password.getAttribute("type")).toBe("password");
   fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi for next boot" }));

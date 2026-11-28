@@ -17,6 +17,7 @@ const productionNotice = [
   readFileSync(path.resolve(rootDir, "node_modules/@lucide/solid/LICENSE"), "utf8"),
   readFileSync(path.resolve(rootDir, "node_modules/d3-shape/LICENSE"), "utf8"),
   readFileSync(path.resolve(rootDir, "node_modules/d3-path/LICENSE"), "utf8"),
+  readFileSync(path.resolve(rootDir, "node_modules/@fontsource-variable/inter/LICENSE"), "utf8"),
 ].join("\n\n");
 
 export default defineConfig(({ command, mode }) => {
@@ -72,6 +73,6 @@ export default defineConfig(({ command, mode }) => {
     resolve: {
       alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
     },
-    test: { environment: "jsdom" },
+    test: { environment: "jsdom", setupFiles: ["./dev/test-browser.ts"] },
   };
 });
