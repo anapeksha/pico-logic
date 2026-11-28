@@ -4,6 +4,8 @@ Release notes are copied verbatim from the matching version entry below.
 
 ## [Unreleased]
 
+## [0.1.0-rc.2]
+
 ### Added
 
 - Production-browser axe accessibility checks in CI at desktop, mobile and narrow widths, with keyboard/focus regression coverage and no disabled audit rules.
@@ -23,7 +25,8 @@ Release notes are copied verbatim from the matching version entry below.
 
 ### Changed
 
-- Compose the instrument with official Solid UI Vega preset `bIkeymG` primitives, using installed `solidui-cli@1.0.0`; separate generated theme/shared CSS from instrument layout and retain Lucide icons, accessible table scrolling, hidden Field labels and the inline Latin-only Inter font after regeneration.
+- Compose the instrument with official Solid UI primitives using installed `solidui-cli@1.0.0` without a preset, preserving the original blue-grey/mint theme. Separate theme/shared CSS from instrument layout and retain Lucide icons, accessible table scrolling, hidden Field labels and the inline Latin-only Inter font after regeneration.
+- Align capture fields on mobile, restore comfortable Wi-Fi action button sizing and add a short page description.
 - Label reopenable binary exports as **PLOG (.plog)** in the **Export capture** tab, alongside CSV/VCD, and move Wi-Fi setup into a dialog under **Device & status** with explicit next-boot save and separate restart actions.
 - Limit browser transport to two requests held through response bodies, stage control refreshes and poll capture status at 500 ms active/10 seconds idle without hidden-tab or focus/reconnect bursts. Keep device lifecycle and imported/downloaded capture data in TanStack Query, separate from local analysis/display preferences.
 - Ignore disabled-channel-only transitions in VCD exports while preserving independent BigInt timestamp rounding.
