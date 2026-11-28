@@ -13,7 +13,7 @@ An eight-channel logic analyzer for **Raspberry Pi Pico 2 W / WH**, with a brows
 
 After flashing, join **`PicoLogic`** with password **`pico-logic-setup`**, then open **http://192.168.4.1/**. This local network does not provide internet access. The password is public: use a trusted bench network.
 
-Optionally, open **Wi-Fi setup** on that AP page to save a **2.4 GHz WPA2 Personal** network, then restart explicitly. On successful connection the setup AP disappears; find the board’s IPv4 address in your router’s lease table and open it in your browser. Failed connection or sustained connection loss returns to the recovery AP. Use only trusted networks: HTTP and capture controls are unauthenticated, and saved credentials are plaintext in flash. Clearing saved Wi-Fi applies on next boot and is not secure erasure.
+Optionally, open **Wi-Fi setup** on that AP page to save a **2.4 GHz WPA2 Personal** network, then restart explicitly. On successful connection the setup AP disappears; find the board’s IPv4 address in your router’s lease table and open it in your browser. Failed connection or sustained connection loss returns to the recovery AP. Use only trusted networks: HTTP and capture controls are unauthenticated. New credential writes are encrypted against accidental plaintext disclosure, not full-flash extraction; full dumps contain the key and remain sensitive. Clearing saved Wi-Fi applies on next boot and is not secure erasure; old plaintext may remain after upgrading.
 
 Connect common ground, select channels, sample rate/count and trigger, apply the configuration, start a capture to download and display it automatically. Display names, colors, ordering and visibility do not change physical channel identity or raw exports.
 

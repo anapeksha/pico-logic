@@ -10,6 +10,9 @@ mod config;
 mod diagnostics;
 #[path = "../../error.rs"]
 mod error;
+#[cfg(test)]
+#[path = "../../settings_store.rs"]
+mod settings_store;
 #[path = "../../wifi_settings.rs"]
 mod wifi_settings;
 
