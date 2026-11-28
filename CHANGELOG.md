@@ -6,6 +6,7 @@ Release notes are copied verbatim from the matching version entry below.
 
 ### Fixed
 
+- Reuse HTTP connections for finite capture downloads using fixed-length streaming content, retaining borrowed-buffer ownership and preserving pipelined requests instead of forcing a close after every chunk.
 - Move capture-download progress, validated sample counts and cancellation into the workspace header, separate from file import, using official Solid UI Progress with visible label/value.
 
 ## [0.1.0-rc.2]

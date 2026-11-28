@@ -139,6 +139,145 @@ mod tests {
         .expect("host HTTP exchange timed out")
     }
 
+    fn persistent_get(path: &str, close: bool) -> String {
+        format!(
+            "GET {path} HTTP/1.1\r\nHost: 192.168.4.1\r\nConnection: {}\r\n\r\n",
+            if close { "close" } else { "keep-alive" }
+        )
+    }
+
+    // Read precisely one length-delimited response, leaving any pipelined bytes
+    // in the socket rather than hiding a server-side connection-reader discard.
+    async fn read_reply(socket: &mut tokio::net::TcpStream, close: bool) -> Reply {
+        let mut bytes = Vec::new();
+        while !bytes.ends_with(b"\r\n\r\n") {
+            bytes.push(socket.read_u8().await.expect("response headers truncated"));
+            assert!(bytes.len() <= 4096);
+        }
+        let headers = String::from_utf8(bytes).unwrap();
+        let status = headers.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let fields: Vec<_> = headers
+            .lines()
+            .skip(1)
+            .filter_map(|line| line.split_once(':'))
+            .collect();
+        let lengths: Vec<_> = fields
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .collect();
+        assert_eq!(lengths.len(), 1, "{headers}");
+        assert!(
+            !fields
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("transfer-encoding")),
+            "{headers}"
+        );
+        let connections: Vec<_> = fields
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("connection"))
+            .map(|(_, value)| value.trim().to_ascii_lowercase())
+            .collect();
+        assert_eq!(
+            connections,
+            [if close { "close" } else { "keep-alive" }],
+            "{headers}"
+        );
+        let mut body = vec![0; lengths[0].1.trim().parse::<usize>().unwrap()];
+        socket
+            .read_exact(&mut body)
+            .await
+            .expect("response body truncated");
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    async fn persistent_capture(pipelined: bool, disconnect: bool) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let app = api::http::router();
+            let config = picoserve::Config::new(picoserve::Timeouts {
+                start_read_request: embassy_time::Duration::from_secs(2),
+                persistent_start_read_request: embassy_time::Duration::from_secs(2),
+                read_request: embassy_time::Duration::from_secs(2),
+                write: embassy_time::Duration::from_secs(2),
+            })
+            .keep_connection_alive();
+            let mut buffer = [0; 4096];
+            let result = picoserve::Server::new_tokio(&app, &config, &mut buffer)
+                .serve(socket)
+                .await;
+            if !disconnect {
+                result.unwrap();
+            }
+        };
+        let client = async {
+            let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+            let paths = [
+                "/api/v1/capture/data?capture_id=7&offset=0&length=65536",
+                "/api/v1/capture/data?capture_id=7&offset=65536&length=65536",
+                "/api/v1/capture/status",
+            ];
+            if disconnect {
+                socket
+                    .write_all(persistent_get(paths[0], false).as_bytes())
+                    .await
+                    .unwrap();
+                // Observe the response beginning before dropping the transport.
+                // Host TCP may already have buffered the body: this checks cleanup,
+                // not deterministic write failure or blocked-writer ownership.
+                assert_eq!(socket.read_u8().await.unwrap(), b'H');
+                return;
+            }
+            if pipelined {
+                let requests = paths
+                    .iter()
+                    .enumerate()
+                    .map(|(i, path)| persistent_get(path, i == 2))
+                    .collect::<String>();
+                socket.write_all(requests.as_bytes()).await.unwrap();
+            }
+            for (i, path) in paths.iter().enumerate() {
+                if !pipelined {
+                    socket
+                        .write_all(persistent_get(path, i == 2).as_bytes())
+                        .await
+                        .unwrap();
+                }
+                let reply = read_reply(&mut socket, i == 2).await;
+                assert_eq!(reply.status, 200);
+                if i < 2 {
+                    let (header, samples) = capture_format::decode_chunk(&reply.body).unwrap();
+                    assert_eq!(header.id, 7);
+                    assert_eq!(header.generation, 9);
+                    assert_eq!(header.offset, (i * 65536) as u32);
+                    assert_eq!(header.total, 131072);
+                    assert_eq!(header.payload_len, 65536);
+                    assert_eq!(samples.len(), 65536);
+                    for (index, sample) in samples.iter().enumerate() {
+                        assert_eq!(*sample, index as u8);
+                    }
+                } else {
+                    assert_eq!(reply.json()["complete"], true);
+                }
+            }
+            assert_eq!(
+                socket.read(&mut [0; 1]).await.unwrap(),
+                0,
+                "explicit close must end the connection"
+            );
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(server, client);
+        })
+        .await
+        .expect("persistent capture exchange timed out");
+    }
+
     fn config_body() -> Value {
         json!({"sample_rate": 1_000_000, "sample_count": 65536, "channel_mask": 255,
             "trigger": {"mode": "immediate", "channel": 0, "level": 1, "value": 0,
@@ -478,6 +617,47 @@ mod tests {
         assert_eq!(diagnostics::http_request_count() - requests, 35);
         assert_eq!(diagnostics::http_handler_error_count(), handler_errors);
         assert_eq!(diagnostics::http_io_error_count(), io_errors);
+
+        persistent_capture(false, false).await;
+        persistent_capture(true, false).await;
+        persistent_capture(false, true).await;
+        {
+            let state = tokio::time::timeout(std::time::Duration::from_secs(1), api::STATE.lock())
+                .await
+                .expect("disconnected download retained STATE");
+            assert_eq!(state.state, protocol::CaptureState::Complete);
+            assert!(state.buffer.is_some());
+        }
+        assert_eq!(
+            request("GET", "/api/v1/capture/status", b"").await.status,
+            200
+        );
+        // This harness has no acquisition task to publish readiness or consume
+        // Start. Scope that fixture setup to rearm, then return its buffer.
+        let sampler_ready = {
+            let mut state = api::STATE.lock().await;
+            let previous = state.sampler_ready;
+            state.sampler_ready = true;
+            previous
+        };
+        assert!(
+            api::COMMAND.try_receive().is_err(),
+            "unexpected pending Start"
+        );
+        let after_cancel = request("POST", "/api/v1/capture/start", b"").await;
+        let command = api::COMMAND.try_receive();
+        {
+            let mut state = api::STATE.lock().await;
+            state.sampler_ready = sampler_ready;
+            if let Ok(api::Command::Start { buffer, .. }) = command {
+                state.buffer = Some(buffer);
+                state.state = protocol::CaptureState::Cancelled;
+                state.captured_samples = 0;
+                state.trigger_index = None;
+            }
+        }
+        api::ABORT.reset();
+        assert_eq!(after_cancel.status, 202);
     }
 }
 
