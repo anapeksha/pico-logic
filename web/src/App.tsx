@@ -432,8 +432,7 @@ function Instrument() {
                   }}
                 />
                 <FieldDescription id={`${id}-import-help`}>
-                  Open a saved PLOG (.plog) file. It replaces the displayed capture in browser
-                  memory.
+                  Open a saved PLOG (.plog) file.
                 </FieldDescription>
                 <FieldError id={`${id}-import-error`}>{importError()}</FieldError>
               </Field>
