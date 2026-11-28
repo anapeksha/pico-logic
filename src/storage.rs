@@ -1,5 +1,7 @@
-//! Combined versioned capture/Wi-Fi settings under key 0, never samples.
-//! Credentials are plaintext in flash; setup HTTP is intended only for a trusted local AP.
+//! Versioned settings under key 0 and a versioned random encryption key under key 1.
+//! The key shares flash with ciphertext: this is not protection against flash readback.
+//! Boot never migrates or repairs records. A key-only interrupted first commit fails
+//! closed, rather than treating potentially lost settings as a fresh device.
 //!
 //! sequential-storage 8.0.2 map API:
 //! https://docs.rs/sequential-storage/8.0.2/sequential_storage/map/index.html
@@ -12,7 +14,8 @@ use crate::wifi_settings::{self, Settings};
 use embassy_rp::{
     Peri,
     flash::{Blocking, Flash},
-    peripherals::FLASH,
+    peripherals::{FLASH, TRNG},
+    trng::Trng,
 };
 use protocol::CaptureConfig;
 use sequential_storage::{
@@ -22,9 +25,7 @@ use sequential_storage::{
 
 const FLASH_SIZE: usize = 4 * 1024 * 1024;
 const START: u32 = (FLASH_SIZE - 32 * 1024) as u32;
-const KEY: u8 = 0;
-
-const RECORD_SIZE: usize = 512;
+use crate::settings_store::RECORD_SIZE;
 type Driver = Flash<'static, FLASH, Blocking, FLASH_SIZE>;
 
 // These futures never yield: an HTTP request cannot cancel a partially polled
@@ -65,6 +66,8 @@ impl embedded_storage_async::nor_flash::MultiwriteNorFlash for Device {}
 
 pub struct Storage {
     flash: Option<Driver>,
+    rng: Trng<'static, TRNG>,
+    key: Option<[u8; 32]>,
     saved: Option<CaptureConfig>,
     pub wifi: Option<crate::diagnostics::WifiCredentials>,
     pub error: Option<&'static str>,
@@ -72,9 +75,13 @@ pub struct Storage {
 impl Storage {
     /// Loads validated settings without formatting, repair writes or legacy migration.
     /// Read failures leave flash unchanged and disable saves for this boot.
-    pub async fn load(peripheral: Peri<'static, FLASH>) -> (Self, Option<CaptureConfig>) {
+    pub async fn load(
+        peripheral: Peri<'static, FLASH>,
+        rng: Trng<'static, TRNG>,
+    ) -> (Self, Option<CaptureConfig>) {
         // The map skips CRC-invalid entries; only a fully blank region may
-        // legitimately have no recoverable record for the sole settings key.
+        // have no recoverable settings. Even a valid orphan key fails closed:
+        // it cannot distinguish an interrupted first save from lost settings.
         let mut flash = Flash::new_blocking(peripheral);
         let mut occupied = false;
         let mut scan_error = false;
@@ -94,11 +101,7 @@ impl Storage {
             MapConfig::new(START..FLASH_SIZE as u32),
             Cache::new_uncached(),
         );
-        let mut buffer = [0; RECORD_SIZE];
-        let result = match map.fetch_item::<&[u8]>(&mut buffer, &KEY).await {
-            Ok(bytes) => wifi_settings::decode_fetched(bytes, occupied),
-            Err(_) => Err("storage read failed or requires repair; flash left unchanged"),
-        };
+        let (key, result) = crate::settings_store::load(&mut map, occupied).await;
         let (device, _) = map.destroy();
         let result = if scan_error {
             Err("storage scan failed; flash left unchanged")
@@ -113,6 +116,8 @@ impl Storage {
         (
             Self {
                 flash: Some(device.flash),
+                rng,
+                key,
                 saved,
                 wifi,
                 error,
@@ -151,8 +156,26 @@ impl Storage {
         }
         let settings = Settings { config, wifi };
         let mut record = [0; RECORD_SIZE];
-        let bytes = wifi_settings::encode(&settings, &mut record)?;
-        let flash = self.flash.take().ok_or("storage unavailable")?;
+        let mut key = self.key.unwrap_or([0; 32]);
+        let create_key = settings.wifi.is_some() && self.key.is_none();
+        if create_key {
+            self.rng.blocking_fill_bytes(&mut key);
+        }
+        let mut nonce = [0; 24];
+        if settings.wifi.is_some() {
+            self.rng.blocking_fill_bytes(&mut nonce);
+        }
+        let bytes = match wifi_settings::encode(&settings, &key, &nonce, &mut record) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.error = Some(error);
+                return Err(error);
+            }
+        };
+        let Some(flash) = self.flash.take() else {
+            self.error = Some("storage unavailable");
+            return Err("storage unavailable");
+        };
         let mut map = MapStorage::<u8, _, _>::new(
             Device {
                 flash,
@@ -161,14 +184,20 @@ impl Storage {
             MapConfig::new(START..FLASH_SIZE as u32),
             Cache::new_uncached(),
         );
-        let result = map
-            .store_item(&mut [0; RECORD_SIZE + 16], &KEY, &bytes)
-            .await;
+        let result = crate::settings_store::commit(
+            &mut map,
+            if create_key { Some(&key) } else { None },
+            bytes,
+        )
+        .await;
         let (device, _) = map.destroy();
         self.flash = Some(device.flash);
         if result.is_err() {
             self.error = Some("settings commit failed; reboot to reload storage");
             return Err("settings commit failed; reboot to reload storage");
+        }
+        if create_key {
+            self.key = Some(key);
         }
         self.saved = Some(settings.config);
         self.wifi = settings.wifi;

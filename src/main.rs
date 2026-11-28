@@ -15,6 +15,7 @@ mod config;
 mod diagnostics;
 mod error;
 mod network;
+mod settings_store;
 mod storage;
 mod web;
 mod wifi_settings;
@@ -39,7 +40,9 @@ bind_interrupts!(pub(crate) struct Irqs {
 async fn main(spawner: Spawner) {
     embassy_rp::install_core0_stack_guard().expect("core0 MPU already configured");
     let p = embassy_rp::init(Default::default());
-    let (storage, saved) = storage::Storage::load(p.FLASH).await;
+    let mut rng = trng::Trng::new(p.TRNG, Irqs, Default::default());
+    let seed = rng.blocking_next_u64();
+    let (storage, saved) = storage::Storage::load(p.FLASH, rng).await;
     {
         let mut state = api::STATE.lock().await;
         if let Some(config) = saved {
@@ -51,8 +54,6 @@ async fn main(spawner: Spawner) {
         }
         state.storage = Some(storage);
     }
-    let mut rng = trng::Trng::new(p.TRNG, Irqs, Default::default());
-    let seed = rng.blocking_next_u64();
     static BUFFER: StaticCell<api::CaptureBuffer> = StaticCell::new();
     api::STATE.lock().await.buffer =
         Some(BUFFER.init_with(|| api::CaptureBuffer([0; protocol::MAX_SAMPLE_COUNT])));

@@ -13,6 +13,7 @@ publish = false
 path = "lib.rs"
 
 [dependencies]
+chacha20poly1305 = { version = "=0.10.1", default-features = false }
 protocol = { path = "../../../crates/protocol" }
 capture-format = { path = "../../../crates/capture-format" }
 embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
