@@ -81,7 +81,7 @@ impl<'r, S, T: serde::de::DeserializeOwned> FromRequest<'r, S> for ApiJson<T> {
                 }
             }
         })?;
-        let (value, used) = serde_json_core::from_slice_escaped::<T>(bytes, &mut [0; 32])
+        let (value, used) = serde_json_core::from_slice_escaped::<T>(bytes, &mut [0; 1024])
             .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid JSON body"))?;
         if !bytes[used..]
             .iter()
@@ -284,6 +284,9 @@ struct CommandAck {
 }
 async fn start() -> Result<impl IntoResponse, Error> {
     let mut s = STATE.lock().await;
+    if s.restart_pending {
+        return Err(conflict("device restart pending"));
+    }
     if !s.sampler_ready {
         return Err(error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -455,7 +458,12 @@ async fn status() -> impl IntoResponse {
         storage_error: s.storage.as_ref().and_then(|storage| storage.error),
         uptime_ms: embassy_time::Instant::now().as_millis(),
         ap_ready: crate::diagnostics::ap_ready(),
-        address: crate::config::AP_ADDRESS,
+        address: s
+            .network
+            .address
+            .as_str()
+            .parse()
+            .unwrap_or(core::net::Ipv4Addr::UNSPECIFIED),
         heap: false,
         core: 0,
         capture_state: s.state,
@@ -589,9 +597,162 @@ async fn data(ApiQuery(q): ApiQuery<DataQuery>) -> Result<impl IntoResponse, Err
         }))
 }
 
+async fn network_status() -> impl IntoResponse {
+    picoserve::response::Json(STATE.lock().await.network.clone())
+}
+
+/// Protect both credential mutation methods before extracting the body.
+struct SetupAccess;
+impl<'r, S> FromRequestParts<'r, S> for SetupAccess {
+    type Rejection = Error;
+    async fn from_request_parts(_: &'r S, parts: &RequestParts<'r>) -> Result<Self, Error> {
+        if STATE.lock().await.network.mode != "ap" {
+            return Err(error(
+                StatusCode::FORBIDDEN,
+                "network setup requires AP mode",
+            ));
+        }
+        // Pin authority to the setup address, not an attacker-controlled Host (DNS rebinding).
+        let host = parts.headers().get("host").and_then(|h| h.as_str().ok());
+        if !matches!(host, Some("192.168.4.1" | "192.168.4.1:80")) {
+            return Err(error(StatusCode::FORBIDDEN, "setup authority denied"));
+        }
+        if let Some(site) = parts.headers().get("sec-fetch-site")
+            && !matches!(site.as_str().ok(), Some("same-origin" | "none"))
+        {
+            return Err(error(StatusCode::FORBIDDEN, "cross-site setup denied"));
+        }
+        if let Some(origin) = parts.headers().get("origin")
+            && !matches!(
+                origin.as_str().ok(),
+                Some("http://192.168.4.1" | "http://192.168.4.1:80")
+            )
+        {
+            return Err(error(StatusCode::FORBIDDEN, "cross-origin setup denied"));
+        }
+        // Browsers cannot send this custom header cross-origin without a preflight;
+        // this API does not enable CORS. Also protects clients that omit Origin.
+        if parts
+            .headers()
+            .get("x-pico-setup")
+            .and_then(|v| v.as_str().ok())
+            != Some("1")
+        {
+            return Err(error(
+                StatusCode::FORBIDDEN,
+                "setup confirmation header required",
+            ));
+        }
+        Ok(Self)
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WifiInput {
+    ssid: heapless::String<1024>,
+    password: heapless::String<1024>,
+}
+async fn network_configure(
+    _: SetupAccess,
+    ApiJson(input): ApiJson<WifiInput>,
+) -> Result<impl IntoResponse, Error> {
+    let credentials = crate::diagnostics::WifiCredentials {
+        ssid: heapless::String::try_from(input.ssid.as_str()).map_err(|_| {
+            error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "SSID must contain 1 to 32 bytes",
+            )
+        })?,
+        password: heapless::String::try_from(input.password.as_str()).map_err(|_| {
+            error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "password must contain 8 to 63 bytes",
+            )
+        })?,
+    };
+    if !credentials.valid() {
+        return Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "SSID must contain 1 to 32 bytes and password 8 to 63 bytes",
+        ));
+    }
+    save_network(Some(credentials)).await
+}
+async fn network_clear(_: SetupAccess) -> Result<impl IntoResponse, Error> {
+    save_network(None).await
+}
+async fn save_network(
+    credentials: Option<crate::diagnostics::WifiCredentials>,
+) -> Result<impl IntoResponse, Error> {
+    let mut state = STATE.lock().await;
+    if state.network.mode != "ap" {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "network setup requires AP mode",
+        ));
+    }
+    if state.active() {
+        return Err(conflict("capture active"));
+    }
+    let storage = state.storage.as_mut().ok_or_else(|| {
+        error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "persistent storage unavailable",
+        )
+    })?;
+    if storage.error.is_some() {
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "persistent storage unavailable",
+        ));
+    }
+    storage.save_wifi(credentials.clone()).await.map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "network settings commit failed",
+        )
+    })?;
+    state.network.configured = credentials.is_some();
+
+    state.network.reboot_required = true;
+    Ok(picoserve::response::Json(state.network.clone()))
+}
+
+async fn network_restart(_: SetupAccess) -> Result<impl IntoResponse, Error> {
+    let mut state = STATE.lock().await;
+    if state.network.mode != "ap" {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "network setup requires AP mode",
+        ));
+    }
+    if state.active() {
+        return Err(conflict("capture active"));
+    }
+    // Block starts during the response-draining delay; never reset an active capture.
+    state.restart_pending = true;
+    super::RESTART.signal(());
+    Ok(picoserve::response::Json(RestartReply { restarting: true }))
+}
+#[derive(serde::Serialize)]
+struct RestartReply {
+    restarting: bool,
+}
+
 pub(crate) fn router() -> Router<impl picoserve::routing::PathRouter> {
     let app = Router::new()
         .route("/api/v1/device", get(device))
+        .route("/api/v1/network", get(network_status))
+        .route(
+            "/api/v1/network/restart",
+            picoserve::routing::post(network_restart),
+        )
+        .route(
+            "/api/v1/network/config",
+            get(network_status)
+                .put(network_configure)
+                .delete(network_clear),
+        )
         .route("/api/v1/status", get(status))
         .route("/api/v1/diagnostics", get(diagnostics))
         .route("/api/v1/capture/config", get(configuration).put(configure))

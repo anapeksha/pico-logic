@@ -17,6 +17,7 @@ mod error;
 mod network;
 mod storage;
 mod web;
+mod wifi_settings;
 
 // memory.x retains the discovery header in .start_block and this flash-resident
 // table, so picotool can read the Cargo version from either ELF or UF2.
@@ -65,6 +66,7 @@ async fn main(spawner: Spawner) {
         )
         .unwrap(),
     );
+    spawner.spawn(network::restart_task().unwrap());
     let stack = network::start(
         spawner,
         network::Resources {

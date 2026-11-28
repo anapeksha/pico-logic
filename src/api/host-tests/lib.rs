@@ -1,5 +1,6 @@
 //! Standalone host compilation of the production API, not a handler reimplementation.
 #![allow(dead_code)]
+#![recursion_limit = "256"]
 
 #[path = "../mod.rs"]
 mod api;
@@ -9,14 +10,27 @@ mod config;
 mod diagnostics;
 #[path = "../../error.rs"]
 mod error;
+#[path = "../../wifi_settings.rs"]
+mod wifi_settings;
 
 // Hardware flash and asset delivery are outside this HTTP-only harness.
 mod storage {
     #[derive(Default)]
     pub struct Storage {
         pub error: Option<&'static str>,
+        pub fail_commit: bool,
     }
     impl Storage {
+        pub async fn save_wifi(
+            &mut self,
+            _: Option<crate::diagnostics::WifiCredentials>,
+        ) -> Result<(), &'static str> {
+            if self.fail_commit {
+                self.error = Some("commit failed");
+                return Err("commit failed");
+            }
+            Ok(())
+        }
         pub async fn save(&mut self, config: protocol::CaptureConfig) -> Result<(), &'static str> {
             config.validate().map_err(|_| "invalid configuration")
         }
@@ -64,6 +78,18 @@ mod tests {
     }
 
     async fn request(method: &str, path: &str, body: &[u8]) -> Reply {
+        request_headers(method, path, body, "").await
+    }
+    async fn request_headers(method: &str, path: &str, body: &[u8], extra: &str) -> Reply {
+        request_access(method, path, body, extra, true).await
+    }
+    async fn request_access(
+        method: &str,
+        path: &str,
+        body: &[u8],
+        extra: &str,
+        authorized: bool,
+    ) -> Reply {
         eprintln!("{method} {path} ({} bytes)", body.len());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -84,7 +110,12 @@ mod tests {
         };
         let client = async {
             let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
-            socket.write_all(format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).await.unwrap();
+            let authority = if authorized {
+                "Host: 192.168.4.1\r\nX-Pico-Setup: 1\r\n"
+            } else {
+                "Host: evil.example\r\n"
+            };
+            socket.write_all(format!("{method} {path} HTTP/1.1\r\n{authority}{extra}Connection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).await.unwrap();
             socket.write_all(body).await.unwrap();
             socket.shutdown().await.unwrap();
             let mut bytes = Vec::new();
@@ -131,6 +162,115 @@ mod tests {
     }
 
     async fn http_contract() {
+        api::STATE.lock().await.storage = Some(storage::Storage::default());
+        {
+            let mut state = api::STATE.lock().await;
+            state.network.mode = "ap";
+            state.network.address = heapless::String::try_from("192.168.4.1").unwrap();
+        }
+        request_access("DELETE", "/api/v1/network/config", b"", "", false)
+            .await
+            .error(403);
+        request_access("POST", "/api/v1/network/restart", b"", "", false)
+            .await
+            .error(403);
+        let initial = request("GET", "/api/v1/network/config", b"").await;
+        assert_eq!(initial.status, 200);
+        assert!(!initial.json().as_object().unwrap().contains_key("ssid"));
+        for headers in [
+            "Origin: null\r\n",
+            "Sec-Fetch-Site: cross-site\r\n",
+            "Origin: https://192.168.4.1\r\n",
+        ] {
+            request_headers("DELETE", "/api/v1/network/config", b"", headers)
+                .await
+                .error(403);
+        }
+        request_headers(
+            "POST",
+            "/api/v1/network/restart",
+            b"",
+            "Origin: http://evil.example\r\n",
+        )
+        .await
+        .error(403);
+        let network = request(
+            "PUT",
+            "/api/v1/network/config",
+            br#"{"ssid":"test","password":"secret-pass"}"#,
+        )
+        .await;
+        assert_eq!(network.status, 200);
+        assert_eq!(network.json()["reboot_required"], true);
+        assert!(!String::from_utf8_lossy(&network.body).contains("secret-pass"));
+        request(
+            "PUT",
+            "/api/v1/network/config",
+            br#"{"ssid":"","password":"short"}"#,
+        )
+        .await
+        .error(422);
+        request("PUT", "/api/v1/network/config", b"{")
+            .await
+            .error(400);
+        request("PUT", "/api/v1/network/config", &[b' '; 1025])
+            .await
+            .error(413);
+        api::STATE.lock().await.network.mode = "station";
+        request("DELETE", "/api/v1/network/config", b"")
+            .await
+            .error(403);
+        api::STATE.lock().await.network.mode = "ap";
+        assert_eq!(
+            request("DELETE", "/api/v1/network/config", b"")
+                .await
+                .status,
+            200
+        );
+        request_headers(
+            "PUT",
+            "/api/v1/network/config",
+            br#"{"ssid":"test","password":"secret-pass"}"#,
+            "Origin: http://evil.example\r\n",
+        )
+        .await
+        .error(403);
+        assert_eq!(
+            request("POST", "/api/v1/network/restart", b"").await.status,
+            200
+        );
+        assert!(api::RESTART.signaled());
+        request("POST", "/api/v1/capture/start", b"")
+            .await
+            .error(409);
+        api::RESTART.reset();
+        api::STATE.lock().await.restart_pending = false;
+        api::STATE.lock().await.state = protocol::CaptureState::Armed;
+        request("POST", "/api/v1/network/restart", b"")
+            .await
+            .error(409);
+        request("DELETE", "/api/v1/network/config", b"")
+            .await
+            .error(409);
+        api::STATE.lock().await.state = protocol::CaptureState::Idle;
+        api::STATE.lock().await.storage.as_mut().unwrap().error = Some("unavailable");
+        request("DELETE", "/api/v1/network/config", b"")
+            .await
+            .error(503);
+        api::STATE.lock().await.storage.as_mut().unwrap().error = None;
+        api::STATE
+            .lock()
+            .await
+            .storage
+            .as_mut()
+            .unwrap()
+            .fail_commit = true;
+        request("DELETE", "/api/v1/network/config", b"")
+            .await
+            .error(500);
+        request("DELETE", "/api/v1/network/config", b"")
+            .await
+            .error(503);
         api::STATE.lock().await.storage = Some(storage::Storage::default());
         let status = request("GET", "/api/v1/status", b"").await;
         assert_eq!(status.status, 200);
@@ -337,3 +477,6 @@ mod tests {
         assert_eq!(diagnostics::http_io_error_count(), io_errors);
     }
 }
+
+#[cfg(test)]
+mod settings_tests;

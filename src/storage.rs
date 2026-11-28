@@ -1,4 +1,5 @@
-//! Versioned capture settings only; no sample data is stored here.
+//! Combined versioned capture/Wi-Fi settings under key 0, never samples.
+//! Credentials are plaintext in flash; setup HTTP is intended only for a trusted local AP.
 //!
 //! sequential-storage 8.0.2 map API:
 //! https://docs.rs/sequential-storage/8.0.2/sequential_storage/map/index.html
@@ -7,6 +8,7 @@
 //! No core 1 is started. Acquisition is excluded by the API STATE mutex;
 //! cyw43-pio's DMA transfers are between PIO and RAM. Do not add DMA reading
 //! XIP without reviewing this invariant. Writes/erases pause CPU networking.
+use crate::wifi_settings::{self, Settings};
 use embassy_rp::{
     Peri,
     flash::{Blocking, Flash},
@@ -17,11 +19,11 @@ use sequential_storage::{
     cache::Cache,
     map::{MapConfig, MapStorage},
 };
-use serde::{Deserialize, Serialize};
 
 const FLASH_SIZE: usize = 4 * 1024 * 1024;
 const START: u32 = (FLASH_SIZE - 32 * 1024) as u32;
 const KEY: u8 = 0;
+
 const RECORD_SIZE: usize = 512;
 type Driver = Flash<'static, FLASH, Blocking, FLASH_SIZE>;
 
@@ -61,37 +63,10 @@ impl embedded_storage_async::nor_flash::NorFlash for Device {
 }
 impl embedded_storage_async::nor_flash::MultiwriteNorFlash for Device {}
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Record {
-    version: u32,
-    config: CaptureConfig,
-}
-
-fn decode_record(bytes: &[u8]) -> Result<CaptureConfig, &'static str> {
-    let invalid = "stored configuration has invalid format, version or values";
-    // Keep existing JSON v1 settings readable; only subsequent changes write Postcard v2.
-    let record = if bytes.first() == Some(&b'{') {
-        let (record, used) = serde_json_core::from_slice::<Record>(bytes).map_err(|_| invalid)?;
-        if used != bytes.len() || record.version != 1 {
-            return Err(invalid);
-        }
-        record
-    } else {
-        let (record, remaining) =
-            postcard::take_from_bytes::<Record>(bytes).map_err(|_| invalid)?;
-        if !remaining.is_empty() || record.version != 2 {
-            return Err(invalid);
-        }
-        record
-    };
-    record.config.validate().map_err(|_| invalid)?;
-    Ok(record.config)
-}
-
 pub struct Storage {
     flash: Option<Driver>,
     saved: Option<CaptureConfig>,
+    pub wifi: Option<crate::diagnostics::WifiCredentials>,
     pub error: Option<&'static str>,
 }
 impl Storage {
@@ -99,7 +74,7 @@ impl Storage {
     /// Read failures leave flash unchanged and disable saves for this boot.
     pub async fn load(peripheral: Peri<'static, FLASH>) -> (Self, Option<CaptureConfig>) {
         // The map skips CRC-invalid entries; only a fully blank region may
-        // legitimately have no recoverable record for our sole key.
+        // legitimately have no recoverable record for the sole settings key.
         let mut flash = Flash::new_blocking(peripheral);
         let mut occupied = false;
         let mut scan_error = false;
@@ -121,11 +96,7 @@ impl Storage {
         );
         let mut buffer = [0; RECORD_SIZE];
         let result = match map.fetch_item::<&[u8]>(&mut buffer, &KEY).await {
-            Ok(None) if !occupied && !scan_error => Ok(None),
-            Ok(None) => {
-                Err("nonblank storage has no recoverable configuration; flash left unchanged")
-            }
-            Ok(Some(bytes)) => decode_record(bytes).map(Some),
+            Ok(bytes) => wifi_settings::decode_fetched(bytes, occupied),
             Err(_) => Err("storage read failed or requires repair; flash left unchanged"),
         };
         let (device, _) = map.destroy();
@@ -134,40 +105,54 @@ impl Storage {
         } else {
             result
         };
-        let (saved, error) = match result {
-            Ok(config) => (config, None),
-            Err(error) => (None, Some(error)),
+        let (saved, wifi, error) = match result {
+            Ok(Some(settings)) => (Some(settings.config), settings.wifi, None),
+            Ok(None) => (None, None, None),
+            Err(error) => (None, None, Some(error)),
         };
         (
             Self {
                 flash: Some(device.flash),
                 saved,
+                wifi,
                 error,
             },
             saved,
         )
     }
 
-    /// Caller must hold STATE and reject active acquisition before calling.
-    /// Publish RAM settings only on success; a failed flash commit blocks further
-    /// saves until reboot because the durable result may be ambiguous.
+    /// Caller holds STATE and excludes acquisition throughout every commit.
+    pub async fn save_wifi(
+        &mut self,
+        credentials: Option<crate::diagnostics::WifiCredentials>,
+    ) -> Result<(), &'static str> {
+        self.commit(
+            self.saved.unwrap_or(wifi_settings::DEFAULT_CONFIG),
+            credentials,
+        )
+        .await
+    }
+
     pub async fn save(&mut self, config: CaptureConfig) -> Result<(), &'static str> {
+        self.commit(config, self.wifi.clone()).await
+    }
+
+    /// RAM publication is atomic after success. Ambiguous flash failures lock out writes until boot.
+    async fn commit(
+        &mut self,
+        config: CaptureConfig,
+        wifi: Option<crate::diagnostics::WifiCredentials>,
+    ) -> Result<(), &'static str> {
         if let Some(error) = self.error {
             return Err(error);
         }
-        if self.saved == Some(config) {
+        if self.saved == Some(config) && self.wifi == wifi {
             return Ok(());
         }
-        config
-            .validate()
-            .map_err(|_| "invalid capture configuration")?;
+        let settings = Settings { config, wifi };
         let mut record = [0; RECORD_SIZE];
-        let len = postcard::to_slice(&Record { version: 2, config }, &mut record)
-            .map_err(|_| "configuration serialization failed")?
-            .len();
-        let Some(flash) = self.flash.take() else {
-            return Err("storage unavailable");
-        };
+        let bytes = wifi_settings::encode(&settings, &mut record)?;
+        let flash = self.flash.take().ok_or("storage unavailable")?;
         let mut map = MapStorage::<u8, _, _>::new(
             Device {
                 flash,
@@ -176,17 +161,17 @@ impl Storage {
             MapConfig::new(START..FLASH_SIZE as u32),
             Cache::new_uncached(),
         );
-        let mut buffer = [0; RECORD_SIZE + 16];
-        let result = map.store_item(&mut buffer, &KEY, &&record[..len]).await;
+        let result = map
+            .store_item(&mut [0; RECORD_SIZE + 16], &KEY, &bytes)
+            .await;
         let (device, _) = map.destroy();
         self.flash = Some(device.flash);
         if result.is_err() {
-            // An I/O failure may leave an ambiguous commit. Fail closed until
-            // reboot reloads the durable record; do not claim RAM was updated.
-            self.error = Some("configuration commit failed; reboot to reload storage");
-            return Err("configuration commit failed; reboot to reload storage");
+            self.error = Some("settings commit failed; reboot to reload storage");
+            return Err("settings commit failed; reboot to reload storage");
         }
-        self.saved = Some(config);
+        self.saved = Some(settings.config);
+        self.wifi = settings.wifi;
         Ok(())
     }
 }
