@@ -247,7 +247,7 @@ export default function NetworkSetup(props: {
             </DialogClose>
             <Show when={i.network.data?.mode === "ap"}>
               <Button form={`${id}-form`} disabled={blocked()} type="submit">
-                Save Wi-Fi for next boot
+                Save Wi-Fi
               </Button>
             </Show>
           </DialogFooter>

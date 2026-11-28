@@ -80,7 +80,7 @@ it("saves without restarting and permits a separate restart after clearing the p
   expect(screen.getByLabelText("Wi-Fi password")).toHaveValue("");
   expect(screen.getByText("Credentials saved for next boot.")).toBeVisible();
   expect(value.restartNetwork.mutate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Restart device now — disconnect Wi-Fi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Restart device now" }));
   expect(value.restartNetwork.mutate).toHaveBeenCalledTimes(1);
 });
 

@@ -334,7 +334,7 @@ test("device diagnostics and Wi-Fi empty, invalid and saved forms", async ({ pag
     ).toBe(true);
   }
   await audit(page, "device and empty Wi-Fi form");
-  await page.getByRole("button", { name: "Save Wi-Fi for next boot", exact: true }).click();
+  await page.getByRole("button", { name: "Save Wi-Fi", exact: true }).click();
   await expect(page.getByLabel("Network name (SSID)", { exact: true })).toHaveAttribute(
     "aria-invalid",
     "true",
@@ -347,7 +347,7 @@ test("device diagnostics and Wi-Fi empty, invalid and saved forms", async ({ pag
   // Synthetic credentials only. No traces or real network joining.
   await page.getByLabel("Network name (SSID)", { exact: true }).fill("a11y-fixture");
   await page.getByLabel("Wi-Fi password", { exact: true }).fill("fixture-only-password");
-  await page.getByRole("button", { name: "Save Wi-Fi for next boot", exact: true }).click();
+  await page.getByRole("button", { name: "Save Wi-Fi", exact: true }).click();
   await expect(page.getByText("Credentials saved for next boot.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Wi-Fi password", { exact: true })).toHaveValue("");
   await audit(page, "saved Wi-Fi form");
