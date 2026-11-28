@@ -113,7 +113,7 @@ export default function NetworkSetup(props: {
           <DialogHeader>
             <DialogTitle>Wi-Fi setup</DialogTitle>
             <DialogDescription>
-              Save a 2.4 GHz WPA2 Personal network for next boot. Restart is a separate action.
+              Save a 2.4 GHz WPA2 Personal network for next boot.
             </DialogDescription>
           </DialogHeader>
           <Show when={i.network.isFetching}>
@@ -141,10 +141,6 @@ export default function NetworkSetup(props: {
                   </p>
                 }
               >
-                <p class="hint" id={`${id}-help`}>
-                  Use a trusted setup AP: HTTP sends credentials unencrypted, and they are stored in
-                  plaintext flash.
-                </p>
                 <form
                   id={`${id}-form`}
                   class="network-setup-form grid gap-5"
