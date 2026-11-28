@@ -1,6 +1,12 @@
-import { For, Show } from "solid-js";
+import { createUniqueId, For, Show } from "solid-js";
 import { Save, RotateCw } from "@lucide/solid";
-import { supportsTrigger, TRIGGER_MODES, type Config, type Device } from "../services/api";
+import {
+  supportsTrigger,
+  TRIGGER_MODES,
+  MAX_SAMPLES,
+  type Config,
+  type Device,
+} from "../services/api";
 import SelectField from "./SelectField";
 import { Sidebar, SidebarHeader, SidebarContent, SidebarFooter } from "./ui/sidebar";
 import { Input } from "./ui/input";
@@ -20,6 +26,12 @@ type CaptureControlsProps = {
 };
 
 export default function CaptureControls(props: CaptureControlsProps) {
+  const id = createUniqueId();
+  const invalidCount = () =>
+    !Number.isInteger(props.config.count) ||
+    props.config.count < 4 ||
+    props.config.count % 4 !== 0 ||
+    props.config.count > (props.device?.max_samples ?? MAX_SAMPLES);
   return (
     <Sidebar class="panel capture-sidebar" aria-label="Capture setup">
       <SidebarHeader>
@@ -56,36 +68,43 @@ export default function CaptureControls(props: CaptureControlsProps) {
               type="number"
               min="4"
               step="4"
+              aria-invalid={invalidCount() ? "true" : undefined}
+              aria-describedby={`${id}-count-help ${id}-duration`}
               max={props.device?.max_samples}
               value={props.config.count}
               onInput={(e) => props.onField("count", +e.currentTarget.value)}
             />
           </label>
-          <p class="hint">
+          <p class="sr-only" id={`${id}-count-help`}>
+            Use a multiple of 4 samples, from 4 to {props.device?.max_samples ?? MAX_SAMPLES}.
+          </p>
+          <p class="hint" id={`${id}-duration`}>
             Requested duration {((props.config.count / props.config.sample_rate) * 1000).toFixed(2)}{" "}
             ms
           </p>
-          <h3>Channels</h3>
-          <div class="channels">
-            <For each={Array.from({ length: 8 }, (_, i) => i)}>
-              {(i) => (
-                <label>
-                  <Checkbox
-                    checked={!!(props.config.channel_mask & (1 << i))}
-                    onCheckedChange={(checked) =>
-                      props.onField(
-                        "channel_mask",
-                        checked === true
-                          ? props.config.channel_mask | (1 << i)
-                          : props.config.channel_mask & ~(1 << i),
-                      )
-                    }
-                  />
-                  D{i}
-                </label>
-              )}
-            </For>
-          </div>
+          <fieldset>
+            <legend>Channels</legend>
+            <div class="channels">
+              <For each={Array.from({ length: 8 }, (_, i) => i)}>
+                {(i) => (
+                  <label>
+                    <Checkbox
+                      checked={!!(props.config.channel_mask & (1 << i))}
+                      onCheckedChange={(checked) =>
+                        props.onField(
+                          "channel_mask",
+                          checked === true
+                            ? props.config.channel_mask | (1 << i)
+                            : props.config.channel_mask & ~(1 << i),
+                        )
+                      }
+                    />
+                    D{i}
+                  </label>
+                )}
+              </For>
+            </div>
+          </fieldset>
           <h3>Trigger</h3>
           <SelectField
             label="Mode"
@@ -120,7 +139,6 @@ export default function CaptureControls(props: CaptureControlsProps) {
                         }[key]
                       }
                       <Input
-                        aria-label={key.replaceAll("_", " ")}
                         type="number"
                         min="0"
                         disabled={

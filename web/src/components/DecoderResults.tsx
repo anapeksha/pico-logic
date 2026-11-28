@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For } from "solid-js";
 import type { Event } from "../utils/decoders";
 import { Button } from "./ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./ui/table";
@@ -8,6 +8,7 @@ export default function DecoderResults(props: {
   sampleRate: number;
   onFocus: (focus: { start: number; end: number }) => void;
 }) {
+  const tableId = createUniqueId();
   const [page, setPage] = createSignal(0);
   createEffect(
     () => props.events,
@@ -20,23 +21,24 @@ export default function DecoderResults(props: {
   return (
     <>
       <div class="table-scroll">
-        <Table>
+        <Table scrollLabel="Decoder results table" id={tableId}>
+          <caption>Decoded events</caption>
           <TableHeader>
             <TableRow>
-              <TableHead>Start sample</TableHead>
-              <TableHead>End sample</TableHead>
-              <TableHead>Time · µs</TableHead>
-              <TableHead>Protocol</TableHead>
-              <TableHead>Decoded value</TableHead>
-              <TableHead>Error</TableHead>
-              <TableHead>Navigate</TableHead>
+              <TableHead scope="col">Start sample</TableHead>
+              <TableHead scope="col">End sample</TableHead>
+              <TableHead scope="col">Time · µs</TableHead>
+              <TableHead scope="col">Protocol</TableHead>
+              <TableHead scope="col">Decoded value</TableHead>
+              <TableHead scope="col">Error</TableHead>
+              <TableHead scope="col">Navigate</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             <For each={props.events.slice(current() * 100, (current() + 1) * 100)}>
               {(event) => (
                 <TableRow>
-                  <TableCell>{event.sample}</TableCell>
+                  <TableHead scope="row">{event.sample}</TableHead>
                   <TableCell>{event.end_sample}</TableCell>
                   <TableCell>{((event.sample / props.sampleRate) * 1e6).toFixed(3)}</TableCell>
                   <TableCell>{event.protocol}</TableCell>
@@ -60,10 +62,18 @@ export default function DecoderResults(props: {
         <p role="status">
           {props.events.length} decoded events · Page {current() + 1} of {pages()}
         </p>
-        <Button disabled={current() === 0} onClick={() => setPage(current() - 1)}>
+        <Button
+          aria-controls={tableId}
+          disabled={current() === 0}
+          onClick={() => setPage(current() - 1)}
+        >
           Previous events
         </Button>
-        <Button disabled={current() + 1 >= pages()} onClick={() => setPage(current() + 1)}>
+        <Button
+          aria-controls={tableId}
+          disabled={current() + 1 >= pages()}
+          onClick={() => setPage(current() + 1)}
+        >
           Next events
         </Button>
       </nav>

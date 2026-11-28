@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, createUniqueId, Show } from "solid-js";
 import type { useInstrument } from "../hooks/useInstrument";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -8,6 +8,13 @@ export default function NetworkSetup(props: {
   instrument: ReturnType<typeof useInstrument>;
   disabled: boolean;
 }) {
+  const id = createUniqueId();
+  const [submitted, setSubmitted] = createSignal(false);
+  const ssidInvalid = () => {
+    const length = new TextEncoder().encode(ssid()).length;
+    return length < 1 || length > 32 || ssid().includes("\0");
+  };
+  const passwordInvalid = () => !/^[\x20-\x7e]{8,63}$/.test(password());
   const [ssid, setSsid] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal("");
@@ -31,19 +38,12 @@ export default function NetworkSetup(props: {
   }
   function saveCredentials() {
     if (blocked()) return;
-    const length = new TextEncoder().encode(ssid()).length;
-    if (
-      length < 1 ||
-      length > 32 ||
-      ssid().includes("\0") ||
-      !/^[\x20-\x7e]{8,63}$/.test(password())
-    ) {
-      setError("Use a 1–32 byte SSID and an 8–63 character ASCII password.");
-      return;
-    }
+    setSubmitted(true);
+    if (ssidInvalid() || passwordInvalid()) return;
     void act(async () => {
       await i.saveNetwork.mutate({ ssid: ssid(), password: password() });
       setPassword("");
+      setSubmitted(false);
     }, "Credentials saved for next boot.");
   }
   return (
@@ -68,7 +68,13 @@ export default function NetworkSetup(props: {
               <dd>{status().address || "Waiting for an address"}</dd>
               <dt>Connection</dt>
               <dd>
-                {status().connected ? "Connected" : status().link_up ? "Link up" : "Disconnected"}
+                {status().mode === "ap"
+                  ? "Setup access point active"
+                  : status().connected
+                    ? "Connected to router"
+                    : status().link_up
+                      ? "Link up"
+                      : "Disconnected"}
               </dd>
               <dt>Saved network</dt>
               <dd>{status().configured ? "Configured" : "Not configured"}</dd>
@@ -89,13 +95,14 @@ export default function NetworkSetup(props: {
                 </p>
               }
             >
-              <p class="hint">
+              <p class="hint" id={`${id}-help`}>
                 Use only a trusted local network: setup uses HTTP, credentials are stored in
                 plaintext flash, and the public setup AP is not private. Choose 2.4 GHz WPA2
                 Personal.
               </p>
               <form
                 class="network-setup-form"
+                aria-describedby={`${id}-help`}
                 onSubmit={(event) => {
                   event.preventDefault();
                   saveCredentials();
@@ -104,6 +111,8 @@ export default function NetworkSetup(props: {
                 <label>
                   Network name (SSID)
                   <Input
+                    aria-invalid={submitted() && ssidInvalid() ? "true" : undefined}
+                    aria-describedby={`${id}-ssid-help${submitted() && ssidInvalid() ? ` ${id}-ssid-error` : ""}`}
                     value={ssid()}
                     disabled={blocked()}
                     autocomplete="off"
@@ -113,6 +122,8 @@ export default function NetworkSetup(props: {
                 <label>
                   Wi-Fi password
                   <Input
+                    aria-invalid={submitted() && passwordInvalid() ? "true" : undefined}
+                    aria-describedby={`${id}-password-help${submitted() && passwordInvalid() ? ` ${id}-password-error` : ""}`}
                     type="password"
                     value={password()}
                     disabled={blocked()}
@@ -121,6 +132,18 @@ export default function NetworkSetup(props: {
                     onInput={(e) => setPassword(e.currentTarget.value)}
                   />
                 </label>
+                <p id={`${id}-ssid-help`}>Use a 1–32 byte network name with no NUL character.</p>
+                <Show when={submitted() && ssidInvalid()}>
+                  <p id={`${id}-ssid-error`} role="alert">
+                    Enter a 1–32 byte network name with no NUL character.
+                  </p>
+                </Show>
+                <p id={`${id}-password-help`}>Use 8–63 printable ASCII characters.</p>
+                <Show when={submitted() && passwordInvalid()}>
+                  <p id={`${id}-password-error`} role="alert">
+                    Enter an 8–63 character printable ASCII password.
+                  </p>
+                </Show>
                 <Button disabled={blocked()} type="submit">
                   Save Wi-Fi for next boot
                 </Button>
@@ -152,7 +175,9 @@ export default function NetworkSetup(props: {
         )}
       </Show>
       <Show when={error()}>
-        <Alert variant="destructive">{error()}</Alert>
+        <Alert role="alert" variant="destructive">
+          {error()}
+        </Alert>
       </Show>
       <Show when={message()}>
         <p role="status">{message()}</p>

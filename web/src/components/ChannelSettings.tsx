@@ -19,6 +19,18 @@ export default function ChannelSettings(props: {
   move: (channel: number, direction: number) => void;
   reset: () => void;
 }) {
+  function move(event: MouseEvent, channel: number, direction: number) {
+    const row = (event.currentTarget as HTMLElement).closest("table");
+    props.move(channel, direction);
+    queueMicrotask(() => {
+      const buttons = row?.querySelectorAll<HTMLButtonElement>(`button[data-channel="${channel}"]`);
+      const target =
+        Array.from(buttons ?? []).find(
+          (button) => !button.disabled && button.dataset.direction === String(direction),
+        ) ?? Array.from(buttons ?? []).find((button) => !button.disabled);
+      target?.focus();
+    });
+  }
   return (
     <div class="channel-settings min-w-0">
       <Accordion defaultValue={[]} class="min-w-0">
@@ -26,7 +38,7 @@ export default function ChannelSettings(props: {
           <AccordionTrigger>Channel display settings</AccordionTrigger>
           <AccordionContent>
             <div
-              role="toolbar"
+              role="group"
               aria-label="Channel display actions"
               class="mb-2 flex w-full items-center justify-end gap-2"
             >
@@ -35,23 +47,24 @@ export default function ChannelSettings(props: {
                 Reset channel display
               </Button>
             </div>
-            <Table class="channel-table w-full max-w-none">
+            <Table scrollLabel="Channel display table" class="channel-table w-full max-w-none">
+              <caption>Channel display preferences</caption>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Channel</TableHead>
-                  <TableHead>Show</TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Color</TableHead>
-                  <TableHead>Order</TableHead>
+                  <TableHead scope="col">Channel</TableHead>
+                  <TableHead scope="col">Show</TableHead>
+                  <TableHead scope="col">Name</TableHead>
+                  <TableHead scope="col">Color</TableHead>
+                  <TableHead scope="col">Order</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 <For each={props.lanes} keyed={false}>
                   {(lane, index) => (
                     <TableRow>
-                      <TableCell>
+                      <TableHead scope="row">
                         <strong class="text-xs">D{lane().channel}</strong>
-                      </TableCell>
+                      </TableHead>
                       <TableCell>
                         <Switch
                           aria-label={`Show D${lane().channel}`}
@@ -97,7 +110,9 @@ export default function ChannelSettings(props: {
                             class="size-8 shrink-0"
                             aria-label={`Move D${lane().channel} up`}
                             disabled={index === 0}
-                            onClick={() => props.move(lane().channel, -1)}
+                            data-channel={lane().channel}
+                            data-direction="-1"
+                            onClick={(event) => move(event, lane().channel, -1)}
                           >
                             <ArrowUp aria-hidden="true" class="size-4" />
                           </Button>
@@ -107,7 +122,9 @@ export default function ChannelSettings(props: {
                             class="size-8 shrink-0"
                             aria-label={`Move D${lane().channel} down`}
                             disabled={index === props.lanes.length - 1}
-                            onClick={() => props.move(lane().channel, 1)}
+                            data-channel={lane().channel}
+                            data-direction="1"
+                            onClick={(event) => move(event, lane().channel, 1)}
                           >
                             <ArrowDown aria-hidden="true" class="size-4" />
                           </Button>

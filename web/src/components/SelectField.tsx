@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { createUniqueId, For } from "solid-js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 export default function SelectField(props: {
   label: string;
@@ -10,9 +10,12 @@ export default function SelectField(props: {
   optionDisabled?: (value: string) => boolean;
   optionLabel?: (value: string) => string;
 }) {
+  const id = createUniqueId();
   return (
-    <label class={props.class}>
-      {props.label}
+    <div class={props.class}>
+      <label id={`${id}-label`} for={id}>
+        {props.label}
+      </label>
       <Select
         value={props.value}
         disabled={props.disabled}
@@ -20,8 +23,8 @@ export default function SelectField(props: {
           if (value !== null) props.onChange(value);
         }}
       >
-        <SelectTrigger aria-label={props.label} class="w-full">
-          <SelectValue />
+        <SelectTrigger id={id} aria-labelledby={`${id}-label ${id}-value`} class="w-full">
+          <SelectValue id={`${id}-value`} />
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>
           <For each={props.options}>
@@ -37,6 +40,6 @@ export default function SelectField(props: {
           </For>
         </SelectContent>
       </Select>
-    </label>
+    </div>
   );
 }

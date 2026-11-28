@@ -154,7 +154,9 @@ it("places and drags cursor B and shows delta time", async () => {
   fireEvent.input(screen.getByLabelText("A sample"), {
     target: { value: "100" },
   });
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Place cursor" }), { key: "ArrowDown" });
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^Place cursor\b/ }), {
+    key: "ArrowDown",
+  });
   fireEvent.click(await screen.findByRole("option", { name: "B" }));
   pointer(canvas, "pointerdown", 440);
   pointer(canvas, "pointerup", 440);
@@ -167,7 +169,7 @@ it("places and drags cursor B and shows delta time", async () => {
 it("pans the background after zoom without moving cursors", () => {
   renderWaveform(() => <Waveform capture={capture} />);
   const canvas = screen.getByLabelText(/Eight digital/);
-  fireEvent.click(screen.getByRole("button", { name: "Zoom +" }));
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
   pointer(canvas, "pointerdown", 600);
   pointer(canvas, "pointermove", 420);
   pointer(canvas, "pointerup", 420);
@@ -180,14 +182,14 @@ it("clamps drag and keyboard panning to both capture boundaries without a slider
   renderWaveform(() => <Waveform capture={capture} />);
   const canvas = screen.getByLabelText(/Eight digital/);
   expect(screen.queryByRole("slider")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Zoom +" }));
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
   pointer(canvas, "pointerdown", 600);
   pointer(canvas, "pointermove", -2000);
   pointer(canvas, "pointerup", -2000);
   pointer(canvas, "pointerdown", 800);
   pointer(canvas, "pointerup", 800);
   expect((screen.getByLabelText("A sample") as HTMLInputElement).value).toBe("999");
-  fireEvent.click(screen.getByRole("button", { name: "Zoom +" }));
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
   pointer(canvas, "pointerdown", 300);
   pointer(canvas, "pointermove", 3000);
   pointer(canvas, "pointerup", 3000);
@@ -243,7 +245,7 @@ it("coalesces viewport events into one path rebuild and skips rebuilds for curso
   const points = vi.spyOn(PackedSummary.prototype, "points");
   renderWaveform(() => <Waveform capture={capture} />);
   points.mockClear();
-  const zoom = screen.getByRole("button", { name: "Zoom +" });
+  const zoom = screen.getByRole("button", { name: "Zoom in" });
   for (let i = 0; i < 3; i++) {
     domFireEvent.click(zoom);
     flush();
@@ -273,6 +275,26 @@ it("focuses selected decoder intervals with padding and accepts repeated selecti
   setFocus({ start: 990, end: 1000 });
   flushPaint();
   expect(points).toHaveBeenLastCalledWith(988, 12, 720);
+});
+
+it("describes the viewport, keyboard controls and cursor logic levels without canvas-only text", () => {
+  const samples = new Uint8Array(1000);
+  samples[0] = 5;
+  renderWaveform(() => <Waveform capture={{ ...capture, samples }} />);
+  const canvas = screen.getByRole("img", { name: "Eight digital channel waveforms" });
+  const descriptions = canvas
+    .getAttribute("aria-describedby")!
+    .split(" ")
+    .map((id) => document.getElementById(id)!.textContent)
+    .join(" ");
+  expect(descriptions).toContain("Left or Right to pan");
+  expect(descriptions).toContain("Showing samples 0 through 999 of 1000");
+  const input = screen.getByLabelText("A sample");
+  fireEvent.input(input, { target: { value: "0" } });
+  const values = document.getElementById(input.getAttribute("aria-describedby")!)!.textContent;
+  expect(values).toContain("D0 high");
+  expect(values).toContain("D1 low");
+  expect(values).toContain("D2 high");
 });
 
 it("labels marker with actual trigger mode, not a source kind", () => {
@@ -374,7 +396,7 @@ it("renders only viewport-intersecting event intervals including clipped interva
     event(900, 950, "after"),
   ];
   renderWaveform(() => <Waveform capture={capture} events={events} />);
-  fireEvent.click(screen.getByRole("button", { name: "Zoom +" }));
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
   fireEvent.click(screen.getByLabelText("Show decoder overlay"));
   text.mockClear();
   fireEvent.click(screen.getByLabelText("Show decoder overlay"));
