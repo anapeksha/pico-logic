@@ -9,6 +9,47 @@ import {
 import { it, expect, vi, afterEach } from "vitest";
 import App from "./App";
 import { binary } from "./utils/exports";
+// Worker transport is covered separately; retain real decoder behavior in App fixtures.
+vi.mock("./services/analysis", async () => {
+  const { uart, spi, i2c, uartSamplingWarning } = await import("./utils/decoders");
+  const { csv, vcd, binary } = await import("./utils/exports");
+  return {
+    analyzeCapture: vi.fn(
+      async (
+        c: import("./services/api").Capture,
+        s: import("./services/analysis").DecoderSettings,
+        signal?: AbortSignal,
+      ) => {
+        signal?.throwIfAborted();
+        return {
+          events:
+            s.protocol === "UART"
+              ? uart(c.samples, c.sample_rate, s.rx, s.baud, s.bits, s.parity, s.stops)
+              : s.protocol === "SPI"
+                ? spi(
+                    c.samples,
+                    s.clock,
+                    s.mosi,
+                    s.miso,
+                    s.cs,
+                    s.mode,
+                    s.lsb,
+                    s.spiBits,
+                    s.activeLevel,
+                  )
+                : i2c(c.samples, s.clock, s.rx),
+          warning: s.protocol === "UART" ? uartSamplingWarning(c.sample_rate, s.baud) : undefined,
+        };
+      },
+    ),
+    exportCapture: vi.fn(
+      async (c: import("./services/api").Capture, format: string, signal?: AbortSignal) => {
+        signal?.throwIfAborted();
+        return format === "CSV" ? csv(c) : format === "VCD" ? vcd(c) : binary(c);
+      },
+    ),
+  };
+});
 // Solid 2 batches writes; settle each simulated browser event before assertions.
 const fireEvent = new Proxy(domFireEvent, {
   apply(target, thisArg, args) {
@@ -598,4 +639,69 @@ it("passes actual decoder results into canvas timeline annotations after capture
   await waitFor(() =>
     expect(drawText.mock.calls.some((args) => args[0] === "UART 0xa5")).toBe(true),
   );
+});
+
+it("loads network setup only on demand, validates credentials, and clears a saved password", async () => {
+  const mock = setupDevice();
+  const original = mock.getMockImplementation()!;
+  mock.mockImplementation(async (input, init) => {
+    if (String(input).includes("/network"))
+      return Response.json({
+        mode: "ap",
+        address: "192.168.4.1",
+        configured: init?.method === "PUT",
+        link_up: true,
+        connected: false,
+        last_error: null,
+        reboot_required: init?.method === "PUT",
+      });
+    return original(input, init);
+  });
+  render(() => <App />);
+  await screen.findByText("Device connected");
+  expect(mock.mock.calls.some(([url]) => String(url).includes("/network"))).toBe(false);
+  fireEvent.click(screen.getByRole("tab", { name: "Device & status" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load network setup" }));
+  const password = await screen.findByLabelText("Wi-Fi password");
+  expect(password.getAttribute("type")).toBe("password");
+  fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi for next boot" }));
+  expect(screen.getByText(/1–32 byte SSID/)).toBeTruthy();
+  fireEvent.input(screen.getByLabelText("Network name (SSID)"), { target: { value: "Trusted" } });
+  fireEvent.input(password, { target: { value: "password123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi for next boot" }));
+  await screen.findByText("Credentials saved for next boot.");
+  expect((password as HTMLInputElement).value).toBe("");
+  expect(mock.mock.calls.some(([url]) => String(url).includes("network/restart"))).toBe(false);
+});
+
+it("does not start acquisition while a local file import is pending", async () => {
+  const mock = setupDevice();
+  render(() => <App />);
+  const start = screen.getByRole("button", { name: /Start capture/ }) as HTMLButtonElement;
+  await waitFor(() => expect(start.disabled).toBe(false));
+  let finish!: (value: ArrayBuffer) => void;
+  const arrayBuffer = () =>
+    new Promise<ArrayBuffer>((resolve) => {
+      finish = resolve;
+    });
+  fireEvent.change(screen.getByLabelText("Import .plog capture"), {
+    target: { files: [{ size: 16, arrayBuffer }] },
+  });
+  expect(start.disabled).toBe(true);
+  fireEvent.click(start);
+  expect(mock.mock.calls.some(([url]) => String(url).includes("/capture/start"))).toBe(false);
+  finish(new ArrayBuffer(0));
+  await screen.findByText("Choose a complete, valid .plog v2 capture.");
+  await waitFor(() => expect(start.disabled).toBe(false));
+});
+
+it("rejects oversized local imports before reading their bytes", async () => {
+  setupDevice();
+  render(() => <App />);
+  const arrayBuffer = vi.fn();
+  fireEvent.change(screen.getByLabelText("Import .plog capture"), {
+    target: { files: [{ size: 131137, arrayBuffer }] },
+  });
+  expect(screen.getByText("Capture file is too large.")).toBeTruthy();
+  expect(arrayBuffer).not.toHaveBeenCalled();
 });

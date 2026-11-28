@@ -1,11 +1,3 @@
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "./components/ui/table";
 import { Toaster, createToaster } from "./components/ui/toast";
 import { createOverlays } from "@ui-sdk/solid/overlays";
 import {
@@ -23,10 +15,13 @@ import SelectField from "./components/SelectField";
 import { useInstrument } from "./hooks/useInstrument";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CaptureControls from "./components/CaptureControls";
-import { createSignal, createMemo, Errored, Loading, lazy, onCleanup, For, Show } from "solid-js";
-import { supportsTrigger, type Config } from "./services/api";
-import { uart, spi, i2c, uartSamplingWarning, type Event } from "./utils/decoders";
-import { csv, vcd, binary, save } from "./utils/exports";
+import { createEffect, createSignal, Errored, Loading, lazy, onCleanup, For, Show } from "solid-js";
+import { supportsTrigger, parseCapture, MAX_SAMPLES, type Config } from "./services/api";
+import { save } from "./utils/exports";
+import { exportCapture, type DecoderSettings } from "./services/analysis";
+import { useAnalysis } from "./hooks/useAnalysis";
+import DecoderResults from "./components/DecoderResults";
+import NetworkSetup from "./components/NetworkSetup";
 import Waveform from "./components/Waveform";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
@@ -64,6 +59,10 @@ function Instrument() {
     !instrument.captureStatus.isError;
   const loaded = () => !!instrument.config.data;
   const busy = () =>
+    importBusy() ||
+    instrument.save.isPending ||
+    instrument.clearNetwork.isPending ||
+    instrument.restartNetwork.isPending ||
     instrument.save.isPending ||
     instrument.start.isPending ||
     instrument.stop.isPending ||
@@ -152,51 +151,82 @@ function Instrument() {
     [cs, setCs] = createSignal(3),
     [mode, setMode] = createSignal(0),
     [lsb, setLsb] = createSignal(false);
-  const decoded = createMemo<{
-    events: Event[];
-    error?: string;
-    warning?: string;
-  }>(() => {
-    const c = capture();
-    if (!c) return { events: [] };
-    try {
-      const channels =
-        protocol() === "UART"
-          ? [rx()]
-          : protocol() === "SPI"
-            ? [clock(), mosi(), miso(), cs()]
-            : [clock(), rx()];
-      if (channels.some((ch) => !(c.channel_mask & (1 << ch))))
-        throw new Error("Decoder uses a disabled channel");
-      if (new Set(channels).size !== channels.length)
-        throw new Error("Decoder channels must be distinct");
-      return {
-        warning: protocol() === "UART" ? uartSamplingWarning(c.sample_rate, baud()) : undefined,
-        events:
-          protocol() === "UART"
-            ? uart(c.samples, c.sample_rate, rx(), baud(), bits(), parity(), stops())
-            : protocol() === "SPI"
-              ? spi(
-                  c.samples,
-                  clock(),
-                  mosi(),
-                  miso(),
-                  cs(),
-                  mode(),
-                  lsb(),
-                  spiBits(),
-                  activeLevel(),
-                )
-              : i2c(c.samples, clock(), rx()),
-      };
-    } catch (e) {
-      if (import.meta.env.DEV) console.error(e);
-      return {
-        events: [],
-        error: "Check the analyzer settings and choose separate, enabled channels.",
-      };
-    }
+  const analysis = useAnalysis(capture, (): DecoderSettings => ({
+    protocol: protocol() === "I²C" ? "I2C" : (protocol() as "UART" | "SPI"),
+    rx: rx(),
+    baud: baud(),
+    bits: bits(),
+    parity: parity(),
+    stops: stops(),
+    clock: clock(),
+    mosi: mosi(),
+    miso: miso(),
+    cs: cs(),
+    mode: mode(),
+    lsb: lsb(),
+    spiBits: spiBits(),
+    activeLevel: activeLevel(),
+  }));
+  const decoded = analysis.decoded;
+  const [focus, setFocus] = createSignal<{ start: number; end: number }>();
+  createEffect(capture, () => setFocus(undefined));
+  const [exportBusy, setExportBusy] = createSignal(false);
+  const [exportError, setExportError] = createSignal("");
+  const [importBusy, setImportBusy] = createSignal(false);
+  const [importError, setImportError] = createSignal("");
+  let exportController: AbortController | undefined;
+  let selection = 0;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    selection++;
+    exportController?.abort();
   });
+  async function importFile(file: File | undefined) {
+    const token = ++selection;
+    setImportError("");
+    if (!file) {
+      setImportBusy(false);
+      return;
+    }
+    if (file.size > MAX_SAMPLES + 64) {
+      setImportBusy(false);
+      setImportError("Capture file is too large.");
+      return;
+    }
+    setImportBusy(true);
+    try {
+      const bytes = await file.arrayBuffer();
+      if (disposed || token !== selection) return;
+      const value = parseCapture(bytes);
+      if (value.offset !== 0 || value.samples.length !== value.total_samples) throw new Error();
+      await instrument.importCapture(value);
+      if (!disposed && token === selection) setFocus(undefined);
+    } catch {
+      if (!disposed && token === selection)
+        setImportError("Choose a complete, valid .plog v2 capture.");
+    } finally {
+      if (!disposed && token === selection) setImportBusy(false);
+    }
+  }
+  async function exportFile(format: "CSV" | "VCD" | "Binary") {
+    const c = capture();
+    if (!c || exportBusy()) return;
+    const controller = new AbortController();
+    exportController = controller;
+    setExportBusy(true);
+    setExportError("");
+    try {
+      const value = await exportCapture(c, format, controller.signal);
+      if (!controller.signal.aborted)
+        save(`capture-${c.id}.${format === "Binary" ? "plog" : format.toLowerCase()}`, value);
+    } catch {
+      if (!controller.signal.aborted)
+        setExportError("Export failed. Check Web Worker support and try again.");
+    } finally {
+      if (!disposed) setExportBusy(false);
+    }
+  }
   const channel = (
     label: string,
     get: () => number,
@@ -295,6 +325,9 @@ function Instrument() {
           </Button>
         </Alert>
       </Show>
+      <Show when={instrument.acquisitionError()}>
+        <Alert variant="destructive">{instrument.acquisitionError()}</Alert>
+      </Show>
       <Show when={!error() && needsCapture() && instrument.capture.isError}>
         <Alert class="error">Capture couldn’t load. Select Retry download to try again.</Alert>
       </Show>
@@ -345,6 +378,36 @@ function Instrument() {
               </Button>
             </Show>
           </div>
+          <div class="panel">
+            <label>
+              Import .plog capture
+              <Input
+                type="file"
+                accept=".plog"
+                disabled={active() || instrument.start.isPending}
+                onChange={(e) => {
+                  void importFile(e.currentTarget.files?.[0]);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+            <p class="hint">
+              Imported captures stay in browser memory and replace the displayed capture.
+            </p>
+            <Show when={importBusy()}>
+              <p role="status">Opening capture file…</p>
+            </Show>
+            <Show when={importError()}>
+              <Alert variant="destructive">{importError()}</Alert>
+            </Show>
+            <Show when={instrument.capture.isFetching}>
+              <p role="status">
+                Downloading capture: {instrument.downloadProgress()?.received ?? 0}/
+                {instrument.downloadProgress()?.total ?? "…"} validated samples
+              </p>
+              <Button onClick={() => void instrument.cancelDownload()}>Cancel download</Button>
+            </Show>
+          </div>
           <Errored
             fallback={
               <Alert>Unable to display this capture. Refresh the page to load it again.</Alert>
@@ -353,6 +416,7 @@ function Instrument() {
             <Loading fallback={<p class="empty">Opening capture…</p>}>
               <Waveform
                 capture={capture()}
+                focus={focus()}
                 events={decoded().events}
                 channelMask={config().channel_mask}
               />
@@ -451,71 +515,48 @@ function Instrument() {
                   {decoded().error}
                 </Alert>
               </Show>
-              <div class="table-scroll">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Start sample</TableHead>
-                      <TableHead>End sample</TableHead>
-                      <TableHead>Time · µs</TableHead>
-                      <TableHead>Protocol</TableHead>
-                      <TableHead>Decoded value</TableHead>
-                      <TableHead>Error</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    <For each={decoded().events.slice(0, 2000)}>
-                      {(event) => (
-                        <TableRow>
-                          <TableCell>{event.sample}</TableCell>
-                          <TableCell>{event.end_sample}</TableCell>
-                          <TableCell>
-                            {((event.sample / (capture()?.sample_rate ?? 1)) * 1e6).toFixed(3)}
-                          </TableCell>
-                          <TableCell>{event.protocol}</TableCell>
-                          <TableCell>{event.value}</TableCell>
-                          <TableCell>{event.error ?? "—"}</TableCell>
-                        </TableRow>
-                      )}
-                    </For>
-                  </TableBody>
-                </Table>
-                <Show when={!decoded().events.length}>
-                  <p class="empty">
-                    {capture()
-                      ? "No frames detected with these settings."
-                      : "Load a capture to decode your signals."}
-                  </p>
-                </Show>
-              </div>
-              <p class="hint">{decoded().events.length} decoded events</p>
+              <Show when={analysis.busy()}>
+                <p role="status">Analyzing capture…</p>
+              </Show>
+              <DecoderResults
+                events={decoded().events}
+                sampleRate={capture()?.sample_rate ?? 1}
+                onFocus={setFocus}
+              />
+              <Show when={!decoded().events.length && !analysis.busy()}>
+                <p class="empty">
+                  {capture()
+                    ? "No frames detected with these settings."
+                    : "Load a capture to decode your signals."}
+                </p>
+              </Show>
             </TabsContent>
             <TabsContent value="export">
               <h3>Export original capture</h3>
               <p class="hint">Save all samples from this capture.</p>
               <ButtonGroup aria-label="Export capture formats">
-                <For each={["CSV", "VCD", "Binary"]}>
+                <For each={["CSV", "VCD", "Binary"] as const}>
                   {(format) => (
                     <Button
                       variant="outline"
-                      disabled={!capture()}
-                      onClick={() =>
-                        void perform(async () => {
-                          const c = capture()!;
-                          save(
-                            `capture-${c.id}.${format === "Binary" ? "plog" : format.toLowerCase()}`,
-                            format === "CSV" ? csv(c) : format === "VCD" ? vcd(c) : binary(c),
-                          );
-                        })
-                      }
+                      disabled={!capture() || exportBusy()}
+                      onClick={() => void exportFile(format)}
                     >
                       <FiDownload aria-hidden="true" /> {format}
                     </Button>
                   )}
                 </For>
               </ButtonGroup>
+              <Show when={exportBusy()}>
+                <p role="status">Preparing export…</p>
+                <Button onClick={() => exportController?.abort()}>Cancel export</Button>
+              </Show>
+              <Show when={exportError()}>
+                <Alert variant="destructive">{exportError()}</Alert>
+              </Show>
             </TabsContent>
             <TabsContent value="device">
+              <NetworkSetup instrument={instrument} disabled={active() || busy()} />
               <h3>Diagnostics</h3>
               <Button disabled={busy()} onClick={() => void instrument.diagnostics.refetch()}>
                 Load diagnostics

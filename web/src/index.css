@@ -367,6 +367,22 @@ th {
   min-height: 26px;
   padding: 3px 9px;
 }
+.network-setup,
+.network-setup-form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.network-setup-form {
+  max-width: 460px;
+}
+.network-setup button {
+  justify-self: start;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  text-align: left;
+}
 .device-details {
   display: grid;
   grid-template-columns: 90px 1fr;
