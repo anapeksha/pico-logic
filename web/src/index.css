@@ -3,7 +3,7 @@
 @import "tailwindcss";
 @import "./solid-ui.css";
 
-/* Local Inter Latin subset; other scripts use the preset system-font fallbacks. */
+/* Local Inter Latin subset; other scripts use system-font fallbacks. */
 @font-face {
   font-family: "Inter Variable";
   font-style: normal;
@@ -350,7 +350,7 @@ body {
   .advanced-trigger-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: end;
+    align-items: start;
   }
   .capture-fields > fieldset,
   .trigger-fields > .trigger-options {

@@ -35,7 +35,7 @@ it("uses official Button variants and sizes with caller class merging", () => {
   ));
   const button = screen.getByRole("button", { name: "Configure" });
   expect(button.classList.contains("border-border")).toBe(true);
-  expect(button.classList.contains("text-sm")).toBe(true);
+  expect(button.classList.contains("text-[0.8rem]")).toBe(true);
   expect(button.classList.contains("h-12")).toBe(true);
   expect(button.classList.contains("h-9")).toBe(false);
   expect(button.classList.contains("bg-primary")).toBe(false);

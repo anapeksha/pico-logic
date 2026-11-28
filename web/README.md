@@ -40,20 +40,21 @@ The production build emits only root `dist/index.html.gz`, with JavaScript and C
 
 ## Solid UI workflow
 
-Use official Solid UI registry primitives first; compose them before adding custom controls or control styling. The installed dev dependency is exactly `solidui-cli@1.0.0`. Run it through `npm exec` from `web/`, not an unpinned CLI. The configured preset is `bIkeymG`, Vega (`vega`), with `~` aliases.
+Use official Solid UI registry primitives first; compose them before adding custom controls or control styling. The installed dev dependency is exactly `solidui-cli@1.0.0`. Run it through `npm exec` from `web/`, not an unpinned CLI. Initialize without a preset, with `~` aliases. The installed CLI's `init --help` does not support `--style`, so omit it.
 
 ```sh
-# Initialize the preset (already configured in this checkout):
-npm exec -- solidui-cli init --preset bIkeymG --css src/index.css --alias '~' --yes
+# Initialize without a preset (already configured in this checkout):
+npm exec -- solidui-cli init --css src/index.css --alias '~' --yes
 # Add registry components as needed:
 npm exec -- solidui-cli add dialog pagination sheet skeleton tooltip
 # Deliberate regeneration only; review and restore local adaptations afterward:
-npm exec -- solidui-cli init --preset bIkeymG --css src/index.css --alias '~' --yes --force
+npm exec -- solidui-cli init --css src/index.css --alias '~' --yes --force
 npm exec -- solidui-cli add table field --overwrite
 ```
 
-`init --force` replaces `components.json` and generated `src/solid-ui.css`; `add --overwrite` replaces modified component sources. Generated CSS owns preset tokens, theme and shared utilities; keep instrument layout in `src/index.css`, not replacement control skins. Review diffs, retain upstream notices and preserve these local adaptations:
+`init --force` replaces `components.json` and generated `src/solid-ui.css`; `add --overwrite` replaces modified component sources. Shared `src/solid-ui.css` owns the restored custom original blue-grey/mint theme and Solid UI utilities; preserve/restore that theme when regenerating. Keep instrument layout in `src/index.css`, not replacement control skins. Review diffs, retain upstream notices and preserve these local adaptations:
 
+- Rename generated `use-mobile.ts` to camelCase `useMobile.ts` and restore its import after regeneration.
 - Use only `@lucide/solid` icons, including regenerated components; do not restore another icon library or hand-drawn SVG icons.
 - Keep Table’s `scrollLabel` prop and named, keyboard-focusable scroll region (`role="region"`, `tabindex={0}`), along with captions and scoped headers.
 - Keep Field sizing selectors excluding `.sr-only`, including vertical/responsive variants, so hidden labels remain visually hidden.

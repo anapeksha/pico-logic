@@ -279,6 +279,11 @@ test("registry layouts keep fields aligned, cursors adjacent and empty content i
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport + 1);
   const file = await page.getByLabel("Import .plog capture", { exact: true }).boundingBox();
   expect(file!.width).toBeLessThanOrEqual(384);
+  if (dimensions.viewport <= 800) {
+    const rate = await page.getByRole("combobox", { name: /^Sample rate/ }).boundingBox();
+    const count = await page.getByLabel("Sample count", { exact: true }).boundingBox();
+    expect(Math.abs(rate!.y - count!.y)).toBeLessThanOrEqual(1);
+  }
   const numeric = await page.getByLabel("Baud", { exact: true }).boundingBox();
   const select = await page.getByRole("combobox", { name: /^Protocol\b/ }).boundingBox();
   expect(Math.abs(numeric!.height - select!.height)).toBeLessThanOrEqual(1);
@@ -311,6 +316,15 @@ test("device diagnostics and Wi-Fi empty, invalid and saved forms", async ({ pag
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Wi-Fi setup", exact: true });
   await expect(dialog).toBeVisible();
+  await dialog.evaluate(async (element) => {
+    await Promise.all(
+      element.getAnimations().map((animation) => animation.finished.catch(() => {})),
+    );
+  });
+  for (const name of ["Clear saved Wi-Fi credentials", "Restart device now"]) {
+    const button = await dialog.getByRole("button", { name, exact: true }).boundingBox();
+    expect(button!.height).toBeGreaterThanOrEqual(32);
+  }
   await expect(page.getByLabel("Network name (SSID)", { exact: true })).toBeVisible();
   await page.getByLabel("Network name (SSID)", { exact: true }).focus();
   for (let index = 0; index < 9; index++) {

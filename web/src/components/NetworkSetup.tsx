@@ -200,7 +200,7 @@ export default function NetworkSetup(props: {
                 <Button
                   type="button"
                   variant="secondary"
-                  class="h-auto whitespace-normal"
+                  class="h-auto min-h-8 whitespace-normal"
                   disabled={blocked()}
                   onClick={() =>
                     void act(
@@ -217,7 +217,7 @@ export default function NetworkSetup(props: {
                 <Button
                   type="button"
                   variant="destructive"
-                  class="h-auto whitespace-normal"
+                  class="h-auto min-h-8 whitespace-normal"
                   disabled={blocked()}
                   onClick={() =>
                     void act(
@@ -226,7 +226,7 @@ export default function NetworkSetup(props: {
                     )
                   }
                 >
-                  Restart device now — disconnect Wi-Fi
+                  Restart device now
                 </Button>
               </Show>
             )}
