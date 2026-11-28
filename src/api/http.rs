@@ -5,10 +5,7 @@ use picoserve::{
     extract::{FromRequest, FromRequestParts, Query},
     request::{RequestBody, RequestParts},
     response::{Body, HeadersIter, Response, ResponseWriter},
-    response::{
-        IntoResponse, StatusCode,
-        custom::{CustomBody, CustomResponse},
-    },
+    response::{Content, IntoResponse, StatusCode},
     routing::{Layer, Next},
     routing::{get, post},
 };
@@ -534,11 +531,16 @@ struct CaptureBody {
     offset: usize,
     len: usize,
 }
-impl CustomBody for CaptureBody {
-    async fn write_response_body<W: picoserve::io::Write>(
-        self,
-        mut writer: W,
-    ) -> Result<(), W::Error> {
+impl Content for CaptureBody {
+    fn content_type(&self) -> &'static str {
+        "application/octet-stream"
+    }
+
+    fn content_length(&self) -> usize {
+        self.header_len + self.len
+    }
+
+    async fn write_content<W: picoserve::io::Write>(self, mut writer: W) -> Result<(), W::Error> {
         writer.write_all(&self.header[..self.header_len]).await?;
         // The guard keeps this immutable slice exclusive of acquisition, including on cancellation.
         let bytes = &self.state.buffer.as_ref().unwrap().0[self.offset..self.offset + self.len];
@@ -548,6 +550,7 @@ impl CustomBody for CaptureBody {
         Ok(())
     }
 }
+
 async fn data(ApiQuery(q): ApiQuery<DataQuery>) -> Result<impl IntoResponse, Error> {
     let s = STATE.lock().await;
     if s.state != CaptureState::Complete || s.buffer.is_none() {
@@ -585,16 +588,15 @@ async fn data(ApiQuery(q): ApiQuery<DataQuery>) -> Result<impl IntoResponse, Err
             "invalid capture metadata",
         )
     })?;
-    Ok(CustomResponse::build(StatusCode::OK)
-        .with_header("Content-Type", "application/octet-stream")
-        .with_header("Content-Length", header_len + len)
-        .with_body(CaptureBody {
-            state: s,
-            header,
-            header_len,
-            offset: q.offset,
-            len,
-        }))
+    // Finite, exactly sized content can reuse the HTTP session. CustomResponse
+    // unconditionally adds Connection: close and polls away pipelined requests.
+    Ok(Response::ok(CaptureBody {
+        state: s,
+        header,
+        header_len,
+        offset: q.offset,
+        len,
+    }))
 }
 
 async fn network_status() -> impl IntoResponse {
