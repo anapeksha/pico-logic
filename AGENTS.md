@@ -53,6 +53,12 @@ Use Solid 2.0.4 with `@solidjs/web` 2.0.4, Vite plugin 3.0.1 and official Solid 
 
 TanStack Solid Query is major 6: package range `^6.0.0-beta.3`, currently locked to `6.0.0-rc.6`; devtools use the matching range/resolution and are development-only. Development-browser fixture checks verified opening the devtools repeatedly and inspecting application queries. Its standalone core privately includes Solid 1/Kobalte and labels itself v5; do not force that private runtime onto the Solid 2 application. Devtools are excluded from test and production builds. Preserve locked dependencies rather than silently mixing Solid runtimes.
 
+### Accessibility
+
+Use native semantics where available; accessible control names must contain their visible labels. Keep stable explicit labels for styled Select triggers, fieldsets/legends for channel choices, table captions/scoped headers, linked help/invalid-field errors, and meaningful status announcements. Preserve focus when reordering channels, dismissing errors or zooming to decoder events. Keep the workspace skip link, visible keyboard focus, reduced-motion support and named focusable table scroll containers. Canvas-only text is insufficient: expose viewport/keyboard descriptions and cursor logic levels as text; retain CSV and decoder alternatives.
+
+`web/src/App.a11y.pw.ts` uses Playwright plus axe against the built production gzip via the loopback-only `web/dev/a11y-server.ts` and mock API. Desktop/390 px/320 px projects audit the whole document with WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags; do not disable rules or exclude UI to silence findings. Color contrast is evaluated in Chromium, not jsdom. `npm --prefix web run test:a11y` rebuilds the gzip and runs this suite; install Chromium first or use `PLAYWRIGHT_CHANNEL=chrome` locally. Playwright/axe are dev-only and excluded from production bundles. CI installs Chromium and runs the suite in the unchanged `verify` check. Reports/screenshots use ignored `target/playwright-a11y/`, with synthetic credentials and tracing disabled. Axe incomplete outcomes need manual review; passing checks do not prove screen-reader, touch, other-engine or full WCAG conformance.
+
 ### Chart implementation
 
 Use `d3-shape` pinned to `3.2.1` to generate SVG paths directly with `curveStepAfter`. There is no chart framework, dependency patch, second application runtime or DOM ownership by D3. Project numeric capture-relative sample positions into the same coordinates used by the canvas overlay. Publish immutable path snapshots marked raw, at most once per animation frame; cursor-only changes must not rebuild trace geometry. Keep required notices in source/nonvisual bundle comments, never interface chrome.
@@ -85,6 +91,8 @@ From the repository root:
 npm --prefix web run typecheck
 npm --prefix web run format:check
 npm --prefix web test
+npm --prefix web exec -- playwright install chromium
+npm --prefix web run test:a11y
 cargo test --locked -p protocol -p capture-format --target aarch64-apple-darwin
 cargo test --locked --manifest-path src/acquisition/host-tests/Cargo.toml --target aarch64-apple-darwin --target-dir target/acquisition-host-tests
 cargo test --locked --manifest-path src/api/host-tests/Cargo.toml --target aarch64-apple-darwin --target-dir target/api-host-tests
