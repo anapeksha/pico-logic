@@ -1,5 +1,7 @@
 # Pico Logic
 
+![Pico Logic dashboard showing eight digital waveforms and UART decoding](images/hero-thumbnail.png)
+
 An eight-channel logic analyzer for **Raspberry Pi Pico 2 W / WH**, with a browser dashboard served over Wi-Fi.
 
 - Capture GP0–GP7 at selectable rates from 100 kHz to 10 MHz, up to 131072 samples.
