@@ -1,4 +1,5 @@
-import { CircleCheck, Info, TriangleAlert, CircleX, LoaderCircle } from "@lucide/solid";
+import { CircleCheck, Info, TriangleAlert, OctagonX, LoaderCircle } from "@lucide/solid";
+// Icons from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors.
 import type { ComponentProps } from "@solidjs/web";
 import {
   Toast as SdkToast,
@@ -29,7 +30,7 @@ function ToastIcon(props: { type: ToastType }) {
         <TriangleAlert data-slot="toast-icon" aria-hidden="true" class="size-4 shrink-0" />
       </Match>
       <Match when={props.type === "error"}>
-        <CircleX data-slot="toast-icon" aria-hidden="true" class="size-4 shrink-0" />
+        <OctagonX data-slot="toast-icon" aria-hidden="true" class="size-4 shrink-0" />
       </Match>
       <Match when={props.type === "loading"}>
         <LoaderCircle

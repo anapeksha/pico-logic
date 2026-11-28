@@ -2,6 +2,7 @@ import { PackedSummary, tracePath, timeTicks } from "../utils/waveform";
 import { ZoomIn, ZoomOut, Maximize } from "@lucide/solid";
 import ChannelSettings, { type Lane } from "./ChannelSettings";
 import { Input } from "./ui/input";
+import { Field, FieldDescription, FieldLabel } from "./ui/field";
 import SelectField from "./SelectField";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -490,41 +491,40 @@ export default function Waveform(props: {
           }}
         />
       </div>
-      <div class="toolbar">
+      <div class="waveform-cursors">
         <For each={["A", "B"] as const}>
           {(v) => (
-            <>
-              <label>
-                {v} sample{" "}
-                <Input
-                  type="number"
-                  disabled={!props.capture}
-                  aria-describedby={`${id}-cursor-${v}`}
-                  min="0"
-                  max={Math.max(0, (props.capture?.samples.length ?? 1) - 1)}
-                  value={(v === "A" ? a() : b()) ?? ""}
-                  onInput={(e) => {
-                    const n =
-                      e.currentTarget.value === ""
-                        ? undefined
-                        : Math.max(
-                            0,
-                            Math.min(
-                              (props.capture?.samples.length ?? 1) - 1,
-                              Math.round(+e.currentTarget.value),
-                            ),
-                          );
-                    (v === "A" ? setA : setB)(n);
-                  }}
-                />
-              </label>
-              <span class="sr-only" id={`${id}-cursor-${v}`}>
+            <Field class="w-24 gap-2">
+              <FieldLabel for={`${id}-sample-${v}`}>{v} sample</FieldLabel>
+              <Input
+                id={`${id}-sample-${v}`}
+                type="number"
+                disabled={!props.capture}
+                aria-describedby={`${id}-cursor-${v}`}
+                min="0"
+                max={Math.max(0, (props.capture?.samples.length ?? 1) - 1)}
+                value={(v === "A" ? a() : b()) ?? ""}
+                onInput={(e) => {
+                  const n =
+                    e.currentTarget.value === ""
+                      ? undefined
+                      : Math.max(
+                          0,
+                          Math.min(
+                            (props.capture?.samples.length ?? 1) - 1,
+                            Math.round(+e.currentTarget.value),
+                          ),
+                        );
+                  (v === "A" ? setA : setB)(n);
+                }}
+              />
+              <FieldDescription class="sr-only" id={`${id}-cursor-${v}`}>
                 {cursorReadout(v)}
-              </span>
-            </>
+              </FieldDescription>
+            </Field>
           )}
         </For>
-        <output aria-label="Cursor time difference" aria-live="off">
+        <output class="cursor-delta" aria-label="Cursor time difference" aria-live="off">
           Δ{" "}
           {a() !== undefined && b() !== undefined && props.capture
             ? `${((Math.abs(a()! - b()!) / props.capture.sample_rate) * 1e6).toFixed(3)} µs`

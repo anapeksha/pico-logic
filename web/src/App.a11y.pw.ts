@@ -1,10 +1,18 @@
 import AxeBuilder from "@axe-core/playwright";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 // No includes/excludes or disabled rules: portals and the entire document count.
 // Query devtools are absent from this production build, not filtered out here.
 async function audit(page: Page, state: string) {
+  // Audit settled controls, not transient fade/transition colors while a popup opens.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const finite = document
+      .getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().iterations));
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => {})));
+  });
   const { violations, incomplete, passes } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
     .analyze();
@@ -155,6 +163,12 @@ test("export and keyboard tab navigation", async ({ page }) => {
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "CSV", exact: true }).click();
   expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+  const plogDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "PLOG (.plog)", exact: true }).click();
+  const plog = await plogDownload;
+  expect(plog.suggestedFilename()).toMatch(/\.plog$/);
+  const bytes = await readFile((await plog.path())!);
+  expect([...bytes.subarray(0, 5)]).toEqual([80, 76, 79, 71, 2]);
   await page.keyboard.press("Tab");
 });
 
@@ -182,14 +196,14 @@ test("skip link and scrollable tables remain keyboard accessible with reduced mo
 test("paginated decoder events transfer focus to a described waveform", async ({ page }) => {
   await loadCapture(page);
   await choose(page, "Protocol", "SPI");
-  const next = page.getByRole("button", { name: "Next events", exact: true });
+  const next = page.getByRole("link", { name: "Next events", exact: true });
   await expect(next).toBeEnabled();
   await expect(
     page.getByRole("region", { name: "Decoder results table" }).getByRole("rowheader").first(),
   ).toHaveCSS("position", "static");
   await next.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("navigation", { name: "Decoder result pages" })).toContainText(
+  await expect(page.getByRole("status").filter({ hasText: "decoded events" })).toContainText(
     "Page 2",
   );
   await audit(page, "paginated decoder events");
@@ -254,15 +268,73 @@ test("import and unavailable-worker errors are associated and announced", async 
   await audit(page, "invalid import and unsupported worker export");
 });
 
+test("registry layouts keep fields aligned, cursors adjacent and empty content inside the table", async ({
+  page,
+}) => {
+  await ready(page);
+  const dimensions = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth,
+    viewport: document.documentElement.clientWidth,
+  }));
+  expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport + 1);
+  const file = await page.getByLabel("Import .plog capture", { exact: true }).boundingBox();
+  expect(file!.width).toBeLessThanOrEqual(384);
+  if (dimensions.viewport <= 800) {
+    const rate = await page.getByRole("combobox", { name: /^Sample rate/ }).boundingBox();
+    const count = await page.getByLabel("Sample count", { exact: true }).boundingBox();
+    expect(Math.abs(rate!.y - count!.y)).toBeLessThanOrEqual(1);
+  }
+  const numeric = await page.getByLabel("Baud", { exact: true }).boundingBox();
+  const select = await page.getByRole("combobox", { name: /^Protocol\b/ }).boundingBox();
+  expect(Math.abs(numeric!.height - select!.height)).toBeLessThanOrEqual(1);
+  const a = await page.getByLabel("A sample", { exact: true }).boundingBox();
+  const b = await page.getByLabel("B sample", { exact: true }).boundingBox();
+  expect(Math.abs(a!.y - b!.y)).toBeLessThanOrEqual(1);
+  expect(b!.x - a!.x - a!.width).toBeLessThanOrEqual(20);
+  const empty = page
+    .getByRole("cell")
+    .filter({ hasText: "Load a capture to decode your signals." });
+  await expect(empty).toBeVisible();
+  const bounds = await empty.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const rect = range.getBoundingClientRect();
+    return { left: rect.left, right: rect.right, viewport: window.innerWidth };
+  });
+  expect(bounds.left).toBeGreaterThanOrEqual(0);
+  expect(bounds.right).toBeLessThanOrEqual(bounds.viewport);
+  await page.screenshot({ path: test.info().outputPath("instrument-layout.png"), fullPage: true });
+  await audit(page, "registry field and empty-table layout");
+});
+
 test("device diagnostics and Wi-Fi empty, invalid and saved forms", async ({ page }) => {
   await ready(page);
   await page.getByRole("tab", { name: "Device & status" }).click();
   await page.getByRole("button", { name: "Load diagnostics", exact: true }).click();
   await expect(page.getByText("Device details received", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Load network setup", exact: true }).click();
+  const trigger = page.getByRole("button", { name: "Wi-Fi setup", exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Wi-Fi setup", exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.evaluate(async (element) => {
+    await Promise.all(
+      element.getAnimations().map((animation) => animation.finished.catch(() => {})),
+    );
+  });
+  for (const name of ["Clear saved Wi-Fi credentials", "Restart device now"]) {
+    const button = await dialog.getByRole("button", { name, exact: true }).boundingBox();
+    expect(button!.height).toBeGreaterThanOrEqual(32);
+  }
   await expect(page.getByLabel("Network name (SSID)", { exact: true })).toBeVisible();
+  await page.getByLabel("Network name (SSID)", { exact: true }).focus();
+  for (let index = 0; index < 9; index++) {
+    await page.keyboard.press("Tab");
+    expect(
+      await page.locator(":focus").evaluate((element) => !!element.closest('[role="dialog"]')),
+    ).toBe(true);
+  }
   await audit(page, "device and empty Wi-Fi form");
-  await page.getByRole("button", { name: "Save Wi-Fi for next boot", exact: true }).click();
+  await page.getByRole("button", { name: "Save Wi-Fi", exact: true }).click();
   await expect(page.getByLabel("Network name (SSID)", { exact: true })).toHaveAttribute(
     "aria-invalid",
     "true",
@@ -275,8 +347,12 @@ test("device diagnostics and Wi-Fi empty, invalid and saved forms", async ({ pag
   // Synthetic credentials only. No traces or real network joining.
   await page.getByLabel("Network name (SSID)", { exact: true }).fill("a11y-fixture");
   await page.getByLabel("Wi-Fi password", { exact: true }).fill("fixture-only-password");
-  await page.getByRole("button", { name: "Save Wi-Fi for next boot", exact: true }).click();
+  await page.getByRole("button", { name: "Save Wi-Fi", exact: true }).click();
   await expect(page.getByText("Credentials saved for next boot.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Wi-Fi password", { exact: true })).toHaveValue("");
   await audit(page, "saved Wi-Fi form");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.getByLabel("Wi-Fi password", { exact: true })).toHaveCount(0);
 });

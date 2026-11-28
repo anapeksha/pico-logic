@@ -662,14 +662,14 @@ it("loads network setup only on demand, validates credentials, and clears a save
   await screen.findByText("Device connected");
   expect(mock.mock.calls.some(([url]) => String(url).includes("/network"))).toBe(false);
   fireEvent.click(screen.getByRole("tab", { name: "Device & status" }));
-  fireEvent.click(screen.getByRole("button", { name: "Load network setup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Wi-Fi setup" }));
   const password = await screen.findByLabelText("Wi-Fi password");
   expect(password.getAttribute("type")).toBe("password");
-  fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi for next boot" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi" }));
   expect(screen.getByText("Enter a 1–32 byte network name with no NUL character.")).toBeTruthy();
   fireEvent.input(screen.getByLabelText("Network name (SSID)"), { target: { value: "Trusted" } });
   fireEvent.input(password, { target: { value: "password123" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi for next boot" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi" }));
   await screen.findByText("Credentials saved for next boot.");
   expect((password as HTMLInputElement).value).toBe("");
   expect(mock.mock.calls.some(([url]) => String(url).includes("network/restart"))).toBe(false);

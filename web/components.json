@@ -1,7 +1,6 @@
 {
   "$schema": "https://solid-ui.com/schema.json",
   "style": "nova",
-  "preset": "b2fA",
   "tailwind": {
     "css": "src/index.css"
   },

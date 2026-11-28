@@ -1,5 +1,6 @@
 import { createUniqueId, For } from "solid-js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Field, FieldLabel } from "./ui/field";
 export default function SelectField(props: {
   label: string;
   value: string;
@@ -12,10 +13,10 @@ export default function SelectField(props: {
 }) {
   const id = createUniqueId();
   return (
-    <div class={props.class}>
-      <label id={`${id}-label`} for={id}>
+    <Field class={props.class}>
+      <FieldLabel id={`${id}-label`} for={id}>
         {props.label}
-      </label>
+      </FieldLabel>
       <Select
         value={props.value}
         disabled={props.disabled}
@@ -40,6 +41,6 @@ export default function SelectField(props: {
           </For>
         </SelectContent>
       </Select>
-    </div>
+    </Field>
   );
 }

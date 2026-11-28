@@ -10,7 +10,9 @@ import {
 } from "@lucide/solid";
 import { Alert } from "./components/ui/alert";
 import { ButtonGroup } from "./components/ui/button-group";
+import { Separator } from "./components/ui/separator";
 import { Input } from "./components/ui/input";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "./components/ui/field";
 import SelectField from "./components/SelectField";
 import { useInstrument } from "./hooks/useInstrument";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
@@ -392,8 +394,8 @@ function Instrument() {
           role="region"
           aria-labelledby={`${id}-workspace-title`}
         >
-          <div class="toolbar panel">
-            <div>
+          <div class="toolbar panel workspace-toolbar">
+            <div class="workspace-heading">
               <h2 id={`${id}-workspace-title`} class="scroll-m-20 font-semibold tracking-tight">
                 Capture workspace
               </h2>
@@ -413,45 +415,47 @@ function Instrument() {
               </Button>
             </Show>
           </div>
-          <div class="panel">
-            <label>
-              Import .plog capture
-              <Input
-                type="file"
-                accept=".plog"
-                aria-invalid={importError() ? "true" : undefined}
-                aria-describedby={`${id}-import-help${importError() ? ` ${id}-import-error` : ""}`}
-                disabled={active() || instrument.start.isPending}
-                onChange={(e) => {
-                  void importFile(e.currentTarget.files?.[0]);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </label>
-            <p class="hint" id={`${id}-import-help`}>
-              Imported captures stay in browser memory and replace the displayed capture.
-            </p>
-            <Show when={importBusy()}>
-              <p role="status">Opening capture file…</p>
-            </Show>
-            <Show when={importError()}>
-              <Alert id={`${id}-import-error`} variant="destructive">
-                {importError()}
-              </Alert>
-            </Show>
-            <Show when={instrument.capture.isFetching}>
-              <progress
-                aria-label="Capture download progress"
-                aria-describedby={`${id}-download-status`}
-                value={instrument.downloadProgress()?.received}
-                max={instrument.downloadProgress()?.total ?? 1}
-              />
-              <p id={`${id}-download-status`} role="status">
-                Downloading capture: {instrument.downloadProgress()?.received ?? 0}/
-                {instrument.downloadProgress()?.total ?? "…"} validated samples
-              </p>
-              <Button onClick={() => void instrument.cancelDownload()}>Cancel download</Button>
-            </Show>
+          <div class="panel capture-transfer-panel">
+            <FieldGroup class="max-w-sm gap-3">
+              <Field data-invalid={importError() ? "true" : undefined}>
+                <FieldLabel for={`${id}-import`}>Import .plog capture</FieldLabel>
+                <Input
+                  id={`${id}-import`}
+                  type="file"
+                  accept=".plog"
+                  aria-invalid={importError() ? "true" : undefined}
+                  aria-describedby={`${id}-import-help${importError() ? ` ${id}-import-error` : ""}`}
+                  disabled={active() || instrument.start.isPending}
+                  onChange={(e) => {
+                    void importFile(e.currentTarget.files?.[0]);
+                    e.currentTarget.value = "";
+                  }}
+                />
+                <FieldDescription id={`${id}-import-help`}>
+                  Open a saved PLOG (.plog) file.
+                </FieldDescription>
+                <FieldError id={`${id}-import-error`}>{importError()}</FieldError>
+              </Field>
+              <Show when={importBusy()}>
+                <p role="status">Opening capture file…</p>
+              </Show>
+
+              <Show when={instrument.capture.isFetching}>
+                <progress
+                  aria-label="Capture download progress"
+                  aria-describedby={`${id}-download-status`}
+                  value={instrument.downloadProgress()?.received}
+                  max={instrument.downloadProgress()?.total ?? 1}
+                />
+                <p id={`${id}-download-status`} role="status">
+                  Downloading capture: {instrument.downloadProgress()?.received ?? 0}/
+                  {instrument.downloadProgress()?.total ?? "…"} validated samples
+                </p>
+                <Button class="w-fit" onClick={() => void instrument.cancelDownload()}>
+                  Cancel download
+                </Button>
+              </Show>
+            </FieldGroup>
           </div>
           <Errored
             fallback={
@@ -474,153 +478,173 @@ function Instrument() {
               <TabsTrigger value="device">Device & status</TabsTrigger>
             </TabsList>
             <TabsContent value="decode">
-              <div class="decoder-controls">
-                <SelectField
-                  label="Protocol"
-                  value={protocol()}
-                  options={["UART", "SPI", "I²C"]}
-                  onChange={(value) => setProtocol(value)}
+              <div class="decoder-panel">
+                <FieldGroup class="decoder-controls">
+                  <SelectField
+                    label="Protocol"
+                    value={protocol()}
+                    options={["UART", "SPI", "I²C"]}
+                    onChange={(value) => setProtocol(value)}
+                  />
+                  <Show when={protocol() !== "SPI"}>
+                    {channel(protocol() === "UART" ? "RX" : "SDA", rx, setRx)}
+                  </Show>
+                  <Show when={protocol() !== "UART"}>{channel("Clock", clock, setClock)}</Show>
+                  <Show when={protocol() === "UART"}>
+                    <Field>
+                      <FieldLabel for={`${id}-baud`}>Baud</FieldLabel>
+                      <Input
+                        id={`${id}-baud`}
+                        type="number"
+                        min="1"
+                        value={baud()}
+                        onInput={(e) => setBaud(+e.currentTarget.value)}
+                      />
+                    </Field>
+                    <SelectField
+                      label="Data bits"
+                      value={String(bits())}
+                      options={["5", "6", "7", "8"]}
+                      onChange={(value) => setBits(+value)}
+                    />
+                    <SelectField
+                      label="Parity"
+                      value={parity()}
+                      options={["none", "even", "odd"]}
+                      onChange={(value) => setParity(value)}
+                    />
+                    <SelectField
+                      label="Stop bits"
+                      value={String(stops())}
+                      options={["1", "2"]}
+                      onChange={(value) => setStops(+value)}
+                    />
+                  </Show>
+                  <Show when={protocol() === "SPI"}>
+                    {channel("MOSI", mosi, setMosi)}
+                    {channel("MISO", miso, setMiso)}
+                    {channel("CS", cs, setCs)}
+                    <SelectField
+                      label="SPI mode"
+                      value={String(mode())}
+                      options={["0", "1", "2", "3"]}
+                      onChange={(value) => setMode(+value)}
+                    />
+                    <Field>
+                      <FieldLabel for={`${id}-spi-bits`}>Bits per word</FieldLabel>
+                      <Input
+                        id={`${id}-spi-bits`}
+                        type="number"
+                        min="1"
+                        max="32"
+                        value={spiBits()}
+                        onInput={(e) => setSpiBits(+e.currentTarget.value)}
+                      />
+                    </Field>
+                    <SelectField
+                      label="Bit order"
+                      value={lsb() ? "lsb" : "msb"}
+                      options={["msb", "lsb"]}
+                      optionLabel={(value) => (value === "msb" ? "MSB first" : "LSB first")}
+                      onChange={(value) => setLsb(value === "lsb")}
+                    />
+                    <SelectField
+                      label="CS active level"
+                      value={String(activeLevel())}
+                      options={["0", "1"]}
+                      optionLabel={(value) => (value === "0" ? "Low" : "High")}
+                      onChange={(value) => setActiveLevel(+value)}
+                    />
+                  </Show>
+                </FieldGroup>
+                <Show when={decoded().warning}>
+                  <p role="status" aria-label="Decoder sampling warning" class="hint">
+                    {decoded().warning}
+                  </p>
+                </Show>
+                <Show when={decoded().error}>
+                  <Alert variant="destructive" class="error">
+                    {decoded().error}
+                  </Alert>
+                </Show>
+
+                <DecoderResults
+                  events={decoded().events}
+                  sampleRate={capture()?.sample_rate ?? 1}
+                  onFocus={setFocus}
+                  busy={analysis.busy()}
+                  emptyMessage={
+                    !capture()
+                      ? "Load a capture to decode your signals."
+                      : analysis.busy()
+                        ? "Analyzing capture…"
+                        : decoded().error
+                          ? "Check the decoder settings to analyze this capture."
+                          : "No frames detected with these settings."
+                  }
                 />
-                <Show when={protocol() !== "SPI"}>
-                  {channel(protocol() === "UART" ? "RX" : "SDA", rx, setRx)}
-                </Show>
-                <Show when={protocol() !== "UART"}>{channel("Clock", clock, setClock)}</Show>
-                <Show when={protocol() === "UART"}>
-                  <label>
-                    Baud
-                    <Input
-                      type="number"
-                      min="1"
-                      value={baud()}
-                      onInput={(e) => setBaud(+e.currentTarget.value)}
-                    />
-                  </label>
-                  <SelectField
-                    label="Data bits"
-                    value={String(bits())}
-                    options={["5", "6", "7", "8"]}
-                    onChange={(value) => setBits(+value)}
-                  />
-                  <SelectField
-                    label="Parity"
-                    value={parity()}
-                    options={["none", "even", "odd"]}
-                    onChange={(value) => setParity(value)}
-                  />
-                  <SelectField
-                    label="Stop bits"
-                    value={String(stops())}
-                    options={["1", "2"]}
-                    onChange={(value) => setStops(+value)}
-                  />
-                </Show>
-                <Show when={protocol() === "SPI"}>
-                  {channel("MOSI", mosi, setMosi)}
-                  {channel("MISO", miso, setMiso)}
-                  {channel("CS", cs, setCs)}
-                  <SelectField
-                    label="SPI mode"
-                    value={String(mode())}
-                    options={["0", "1", "2", "3"]}
-                    onChange={(value) => setMode(+value)}
-                  />
-                  <label>
-                    Bits per word
-                    <Input
-                      type="number"
-                      min="1"
-                      max="32"
-                      value={spiBits()}
-                      onInput={(e) => setSpiBits(+e.currentTarget.value)}
-                    />
-                  </label>
-                  <SelectField
-                    label="Bit order"
-                    value={lsb() ? "lsb" : "msb"}
-                    options={["msb", "lsb"]}
-                    optionLabel={(value) => (value === "msb" ? "MSB first" : "LSB first")}
-                    onChange={(value) => setLsb(value === "lsb")}
-                  />
-                  <SelectField
-                    label="CS active level"
-                    value={String(activeLevel())}
-                    options={["0", "1"]}
-                    optionLabel={(value) => (value === "0" ? "Low" : "High")}
-                    onChange={(value) => setActiveLevel(+value)}
-                  />
-                </Show>
               </div>
-              <Show when={decoded().warning}>
-                <p role="status" aria-label="Decoder sampling warning" class="hint">
-                  {decoded().warning}
-                </p>
-              </Show>
-              <Show when={decoded().error}>
-                <Alert variant="destructive" class="error">
-                  {decoded().error}
-                </Alert>
-              </Show>
-              <Show when={analysis.busy()}>
-                <p role="status">Analyzing capture…</p>
-              </Show>
-              <DecoderResults
-                events={decoded().events}
-                sampleRate={capture()?.sample_rate ?? 1}
-                onFocus={setFocus}
-              />
-              <Show when={!decoded().events.length && !analysis.busy()}>
-                <p class="empty">
-                  {capture()
-                    ? "No frames detected with these settings."
-                    : "Load a capture to decode your signals."}
-                </p>
-              </Show>
             </TabsContent>
             <TabsContent value="export">
-              <h3>Export original capture</h3>
-              <p class="hint">Save all samples from this capture.</p>
-              <ButtonGroup aria-label="Export capture formats">
-                <For each={["CSV", "VCD", "Binary"] as const}>
-                  {(format) => (
-                    <Button
-                      variant="outline"
-                      disabled={!capture() || exportBusy()}
-                      onClick={() => void exportFile(format)}
-                    >
-                      <FiDownload aria-hidden="true" /> {format}
-                    </Button>
-                  )}
-                </For>
-              </ButtonGroup>
-              <Show when={exportBusy()}>
-                <p role="status">Preparing export…</p>
-                <Button onClick={() => exportController?.abort()}>Cancel export</Button>
-              </Show>
-              <Show when={exportError()}>
-                <Alert variant="destructive">{exportError()}</Alert>
-              </Show>
+              <FieldGroup class="gap-4">
+                <h3>Export original capture</h3>
+                <p class="hint">Save all samples. Use PLOG (.plog) to reopen the capture later.</p>
+                <ButtonGroup aria-label="Export capture formats" class="max-w-full">
+                  <For each={["Binary", "CSV", "VCD"] as const}>
+                    {(format) => (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!capture() || exportBusy()}
+                        onClick={() => void exportFile(format)}
+                      >
+                        <FiDownload aria-hidden="true" />{" "}
+                        {format === "Binary" ? "PLOG (.plog)" : format}
+                      </Button>
+                    )}
+                  </For>
+                </ButtonGroup>
+                <Show when={exportBusy()}>
+                  <p role="status">Preparing export…</p>
+                  <Button onClick={() => exportController?.abort()}>Cancel export</Button>
+                </Show>
+                <Show when={exportError()}>
+                  <Alert variant="destructive">{exportError()}</Alert>
+                </Show>
+              </FieldGroup>
             </TabsContent>
             <TabsContent value="device">
-              <NetworkSetup instrument={instrument} disabled={active() || busy()} />
-              <h3>Diagnostics</h3>
-              <Button disabled={busy()} onClick={() => void instrument.diagnostics.refetch()}>
-                Load diagnostics
-              </Button>
-              <Show when={diagnosticError()}>
-                <Alert variant="destructive" class="error">
-                  {diagnosticError()}
-                </Alert>
-              </Show>
-              <dl class="device-details">
-                <dt>Device</dt>
-                <dd>{device()?.name ?? "Not connected"}</dd>
-                <dt>Firmware</dt>
-                <dd>{device()?.firmware ?? "—"}</dd>
-                <dt>Capture</dt>
-                <dd>{captureStatus()?.state ?? "Ready when connected"}</dd>
-                <dt>Health</dt>
-                <dd>{instrument.diagnostics.data ? "Device details received" : "Not checked"}</dd>
-              </dl>
+              <FieldGroup class="gap-6">
+                <NetworkSetup instrument={instrument} disabled={active() || busy()} />
+                <Separator />
+                <section class="grid gap-4" aria-labelledby={`${id}-diagnostics`}>
+                  <h3 id={`${id}-diagnostics`}>Diagnostics</h3>
+                  <Button
+                    class="w-fit"
+                    disabled={busy()}
+                    onClick={() => void instrument.diagnostics.refetch()}
+                  >
+                    Load diagnostics
+                  </Button>
+                  <Show when={diagnosticError()}>
+                    <Alert variant="destructive" class="error">
+                      {diagnosticError()}
+                    </Alert>
+                  </Show>
+                  <dl class="device-details">
+                    <dt>Device</dt>
+                    <dd>{device()?.name ?? "Not connected"}</dd>
+                    <dt>Firmware</dt>
+                    <dd>{device()?.firmware ?? "—"}</dd>
+                    <dt>Capture</dt>
+                    <dd>{captureStatus()?.state ?? "Ready when connected"}</dd>
+                    <dt>Health</dt>
+                    <dd>
+                      {instrument.diagnostics.data ? "Device details received" : "Not checked"}
+                    </dd>
+                  </dl>
+                </section>
+              </FieldGroup>
             </TabsContent>
           </Tabs>
         </div>

@@ -34,13 +34,37 @@ npm test
 npm run build
 ```
 
-`npm run format` applies the frontend’s Prettier configuration. Styles live in `src/index.css`; keep the registry path in `components.json` and the Prettier Tailwind stylesheet path aligned with it.
+`npm run format` applies the frontend’s Prettier configuration. `src/index.css` imports generated `src/solid-ui.css` and owns instrument layout, accessibility adjustments and local font loading. Keep the registry path in `components.json` and the Prettier Tailwind stylesheet path pointing to `src/index.css`.
 
 The production build emits only root `dist/index.html.gz`, with JavaScript and CSS inline. Build it before Cargo so firmware embeds the matching dashboard.
 
+## Solid UI workflow
+
+Use official Solid UI registry primitives first; compose them before adding custom controls or control styling. The installed dev dependency is exactly `solidui-cli@1.0.0`. Run it through `npm exec` from `web/`, not an unpinned CLI. Initialize without a preset, with `~` aliases. The installed CLI's `init --help` does not support `--style`, so omit it.
+
+```sh
+# Initialize without a preset (already configured in this checkout):
+npm exec -- solidui-cli init --css src/index.css --alias '~' --yes
+# Add registry components as needed:
+npm exec -- solidui-cli add dialog pagination sheet skeleton tooltip
+# Deliberate regeneration only; review and restore local adaptations afterward:
+npm exec -- solidui-cli init --css src/index.css --alias '~' --yes --force
+npm exec -- solidui-cli add table field --overwrite
+```
+
+`init --force` replaces `components.json` and generated `src/solid-ui.css`; `add --overwrite` replaces modified component sources. Shared `src/solid-ui.css` owns the restored custom original blue-grey/mint theme and Solid UI utilities; preserve/restore that theme when regenerating. Keep instrument layout in `src/index.css`, not replacement control skins. Review diffs, retain upstream notices and preserve these local adaptations:
+
+- Rename generated `use-mobile.ts` to camelCase `useMobile.ts` and restore its import after regeneration.
+- Use only `@lucide/solid` icons, including regenerated components; do not restore another icon library or hand-drawn SVG icons.
+- Keep Table’s `scrollLabel` prop and named, keyboard-focusable scroll region (`role="region"`, `tabindex={0}`), along with captions and scoped headers.
+- Keep Field sizing selectors excluding `.sr-only`, including vertical/responsive variants, so hidden labels remain visually hidden.
+- After `init --force`, remove the regenerated broad Fontsource import from `src/solid-ui.css` and restore the scoped `@font-face` in `src/index.css` if needed. The Latin-only Inter variable WOFF2 from Fontsource is intentionally inlined into the single offline page; other scripts use system fallbacks. Do not add all font subsets, external font requests or extra assets.
+
+After regeneration, run `npm run typecheck`, `npm run format:check`, `npm test` and `npm run test:a11y`; review keyboard focus, scroll regions and narrow layouts as well as the source diff.
+
 ## Capture workflow
 
-Apply configuration before starting; configuration is persisted on the device only after a successful save. Starting a capture automatically downloads and displays it once complete, in mock and real-device modes. Load capture appears only when the board has a completed capture that is not already displayed, including after a page reload. Failed transfers offer Retry download; the action disappears once that capture is loaded. File exports use the separate Export capture controls. Samples and display preferences remain in page memory and are cleared on reload. Download progress counts validated samples after each chunk; Cancel download stops that transfer, not device acquisition, and preserves the previously displayed capture. Import capture accepts a complete offset-zero `.plog` Postcard v2 file up to 131072 + 64 bytes; old fixed-header v1, partial packets and invalid metadata are rejected. Import replaces the Query capture-data slot without changing the device’s acquisition status. Pretrigger is unsupported.
+Apply configuration before starting; configuration is persisted on the device only after a successful save. Starting a capture automatically downloads and displays it once complete, in mock and real-device modes. Load capture appears only when the board has a completed capture that is not already displayed, including after a page reload. Failed transfers offer Retry download; the action disappears once that capture is loaded. File exports use the separate **Export capture** tab: choose **PLOG (.plog)** to save all original samples as a reopenable Postcard v2 file, or **CSV**/**VCD** for other tools. Use **Import .plog capture** to reopen it; **Cancel export** cancels file preparation independently of acquisition or download. Samples and display preferences remain in page memory and are cleared on reload. Download progress counts validated samples after each chunk; Cancel download stops that transfer, not device acquisition, and preserves the previously displayed capture. Import capture accepts a complete offset-zero `.plog` Postcard v2 file up to 131072 + 64 bytes; old fixed-header v1, partial packets and invalid metadata are rejected. Import replaces the Query capture-data slot without changing the device’s acquisition status. Pretrigger is unsupported.
 
 Server state belongs in TanStack Solid Query; local configuration drafts and display preferences remain separate. Capture status, downloaded capture data and start/stop mutations stay in Query; completion automatically initiates the bounded download. `services/api.ts` supplies bounded transport, not a second cache. Its two-request semaphore holds slots through response bodies; each request has a 15-second deadline including queue wait and body reading. JSON responses are capped at 16384 bytes, capture responses (including errors) at 65600 bytes; capture chunks contain at most 65536 samples. Capture status polls every 500 ms while active/pending and every 10 seconds when idle, without hidden-tab polling or focus/reconnect bursts. The [engineering guide](../AGENTS.md#network-and-bounded-transport), [HTTP implementation](../src/api/http.rs) and [capture format](../crates/capture-format/src/lib.rs) describe packet validation and transport limits.
 
@@ -73,7 +97,7 @@ CI runs these checks in the existing `verify` job. Browser diagnostics live unde
 
 ## Runtime Wi-Fi setup
 
-On the board’s direct AP page, load **Wi-Fi setup**, enter a 1–32-byte UTF-8 SSID without NUL and an 8–63-character printable ASCII password, then save. Support is 2.4 GHz WPA2 Personal/AES. Save or clear changes only the next boot; **Restart device now** is a separate, disconnecting action. Stop acquisition and finish or cancel downloads before setup. Network status is read-only in station mode and never returns the saved SSID or password.
+On the board’s direct AP page, open the **Device & status** tab and select **Wi-Fi setup** to open its dialog. Enter a 1–32-byte UTF-8 SSID without NUL and an 8–63-character printable ASCII password, then choose **Save Wi-Fi**. **Close** dismisses the dialog without restarting the board. Support is 2.4 GHz WPA2 Personal/AES. Save or clear changes only the next boot; **Restart device now** is a separate, disconnecting action. Stop acquisition and finish or cancel downloads before setup. Network status is read-only in station mode and never returns the saved SSID or password.
 
 Boot gives authentication and DHCP one shared 30-second deadline. Failure exposes the setup AP. Station link/address monitoring runs once per second and returns to AP after 30 seconds of unavailability; reboot to retry saved credentials. AP recovery has an eight-second deadline, then resets the MCU if the driver remains unresponsive. Radio initialization and executor hard hangs are not covered by that bound. Physical join/recovery, wireless contention, persistence and power-loss behavior remain unqualified.
 
