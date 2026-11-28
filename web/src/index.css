@@ -187,6 +187,20 @@ body {
 .capture-transfer-panel {
   background: var(--color-card);
 }
+.capture-download {
+  flex: 1 1 20rem;
+  max-width: 30rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.capture-download-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
 .waveform {
   min-width: 0;
   padding-top: 1rem;

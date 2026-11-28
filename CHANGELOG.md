@@ -4,6 +4,10 @@ Release notes are copied verbatim from the matching version entry below.
 
 ## [Unreleased]
 
+### Fixed
+
+- Move capture-download progress, validated sample counts and cancellation into the workspace header, separate from file import, using official Solid UI Progress with visible label/value.
+
 ## [0.1.0-rc.2]
 
 ### Added
