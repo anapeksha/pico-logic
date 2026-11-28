@@ -26,11 +26,16 @@ async function fixture() {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/`;
-  const request = (path: string, method = "GET", body?: unknown) =>
+  const request = (
+    path: string,
+    method = "GET",
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
     fetch(base + path, {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...headers },
     });
   const config = await (await request("capture/config")).json();
   return {
@@ -41,6 +46,56 @@ async function fixture() {
     },
   };
 }
+it("keeps network secrets process-local, protects mutations and simulates restart without a join", async () => {
+  const { request } = await fixture();
+  const headers = { "X-Pico-Setup": "1" };
+  const credentials = { ssid: "private-network", password: "secret-password" };
+  expect((await request("network/config", "PUT", credentials)).status).toBe(403);
+  expect(
+    (
+      await request("network/config", "PUT", credentials, {
+        ...headers,
+        Origin: "http://evil.test",
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await request("network/config", "PUT", { ...credentials, password: "short" }, headers)).status,
+  ).toBe(422);
+  expect(
+    (await request("network/config", "PUT", { ...credentials, extra: 1 }, headers)).status,
+  ).toBe(400);
+  const saved = await request("network/config", "PUT", credentials, headers);
+  expect(saved.status).toBe(200);
+  const text = await saved.text();
+  expect(text).not.toContain(credentials.ssid);
+  expect(text).not.toContain(credentials.password);
+  expect(JSON.parse(text)).toMatchObject({ configured: true, reboot_required: true, mode: "ap" });
+  expect(await (await request("network/config")).json()).toEqual(JSON.parse(text));
+  await request("capture/start", "POST");
+  expect((await request("network/config", "DELETE", undefined, headers)).status).toBe(409);
+  expect((await request("network/restart", "POST", undefined, headers)).status).toBe(409);
+  await request("capture/stop?capture_id=1", "POST");
+  expect(await (await request("network/restart", "POST", undefined, headers)).json()).toEqual({
+    restarting: true,
+  });
+  expect(await (await request("network")).json()).toMatchObject({
+    mode: "ap",
+    connected: false,
+    reboot_required: false,
+  });
+  expect((await request("network/config", "DELETE", undefined, headers)).status).toBe(200);
+  await request("network/restart", "POST", undefined, headers);
+  expect(await (await request("network")).json()).toEqual({
+    mode: "ap",
+    address: "192.168.4.1",
+    configured: false,
+    link_up: true,
+    connected: false,
+    last_error: null,
+    reboot_required: false,
+  });
+});
 it("advertises mock capabilities and runs save/start/complete with bounded Postcard downloads", async () => {
   const { request, config, advance } = await fixture();
   expect((await (await request("device")).json()).name).toContain("mock");
