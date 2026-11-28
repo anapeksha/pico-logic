@@ -4,7 +4,15 @@ import ChannelSettings, { type Lane } from "./ChannelSettings";
 import { Input } from "./ui/input";
 import SelectField from "./SelectField";
 import { Checkbox } from "./ui/checkbox";
-import { createEffect, createMemo, createSignal, markRaw, onSettled, For } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  markRaw,
+  onSettled,
+  For,
+} from "solid-js";
 import { TRIGGER_MODES, type Capture } from "../services/api";
 import type { Event } from "../utils/decoders";
 import { Button } from "./ui/button";
@@ -24,6 +32,7 @@ export default function Waveform(props: {
   channelMask?: number;
   focus?: { start: number; end: number };
 }) {
+  const id = createUniqueId();
   let canvas!: HTMLCanvasElement;
   let host!: HTMLDivElement;
   const [width, setWidth] = createSignal(800),
@@ -343,18 +352,31 @@ export default function Waveform(props: {
     drag = undefined;
     if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   }
+  const cursorReadout = (which: "A" | "B") => {
+    const sample = which === "A" ? a() : b();
+    const capture = props.capture;
+    if (!capture || sample === undefined) return "Enter a sample to inspect channel logic levels.";
+    return enabledLanes()
+      .filter((lane) => lane.visible && capture.channel_mask & (1 << lane.channel))
+      .map((lane) => {
+        const physical = `D${lane.channel}`;
+        const name = lane.name && lane.name !== physical ? `${lane.name} (${physical})` : physical;
+        return `${name} ${capture.samples[sample] & (1 << lane.channel) ? "high" : "low"}`;
+      })
+      .join(", ");
+  };
   return (
-    <section class="panel waveform">
+    <section class="panel waveform" aria-labelledby={`${id}-title`}>
       <div class="toolbar waveform-toolbar">
-        <h2>
+        <h2 id={`${id}-title`}>
           Digital signals <span>8 CHANNELS</span>
         </h2>
         <div class="waveform-tools">
           <div class="zoom-controls" role="group" aria-label="Waveform zoom">
-            <Button variant="secondary" aria-label="Zoom +" onClick={() => zoom(0.5)}>
+            <Button variant="secondary" onClick={() => zoom(0.5)}>
               <ZoomIn aria-hidden="true" /> Zoom in
             </Button>
-            <Button variant="secondary" aria-label="Zoom −" onClick={() => zoom(2)}>
+            <Button variant="secondary" onClick={() => zoom(2)}>
               <ZoomOut aria-hidden="true" /> Zoom out
             </Button>
             <Button
@@ -390,6 +412,17 @@ export default function Waveform(props: {
         move={moveLane}
         reset={() => setLanes(defaults())}
       />
+      <p class="sr-only" id={`${id}-instructions`}>
+        Scroll to zoom around the pointer and drag the background to pan. Focus this waveform and
+        use Left or Right to pan, or Home and End to reach capture boundaries. Use the A and B
+        sample fields to inspect channel logic levels. Decoder results and CSV exports provide text
+        data.
+      </p>
+      <p class="sr-only" id={`${id}-viewport`}>
+        {props.capture
+          ? `Showing samples ${Math.floor(start())} through ${Math.min(props.capture.samples.length - 1, Math.ceil(start() + span()) - 1)} of ${props.capture.samples.length}, at ${props.capture.sample_rate} samples per second.`
+          : "No capture loaded."}
+      </p>
       <div ref={host} class="canvas-host" style={{ position: "relative", height: "440px" }}>
         <div
           style={{ position: "absolute", inset: "0", "pointer-events": "none" }}
@@ -419,7 +452,9 @@ export default function Waveform(props: {
             width: "100%",
             height: "440px",
           }}
-          aria-label="Eight digital channel waveforms; scroll to zoom, drag to pan, or use arrow keys"
+          role="img"
+          aria-label="Eight digital channel waveforms"
+          aria-describedby={`${id}-instructions ${id}-viewport`}
           tabindex={0}
           onKeyDown={(e) => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
@@ -458,36 +493,43 @@ export default function Waveform(props: {
       <div class="toolbar">
         <For each={["A", "B"] as const}>
           {(v) => (
-            <label>
-              {v} sample{" "}
-              <Input
-                type="number"
-                min="0"
-                max={Math.max(0, (props.capture?.samples.length ?? 1) - 1)}
-                value={(v === "A" ? a() : b()) ?? ""}
-                onInput={(e) => {
-                  const n =
-                    e.currentTarget.value === ""
-                      ? undefined
-                      : Math.max(
-                          0,
-                          Math.min(
-                            (props.capture?.samples.length ?? 1) - 1,
-                            Math.round(+e.currentTarget.value),
-                          ),
-                        );
-                  (v === "A" ? setA : setB)(n);
-                }}
-              />
-            </label>
+            <>
+              <label>
+                {v} sample{" "}
+                <Input
+                  type="number"
+                  disabled={!props.capture}
+                  aria-describedby={`${id}-cursor-${v}`}
+                  min="0"
+                  max={Math.max(0, (props.capture?.samples.length ?? 1) - 1)}
+                  value={(v === "A" ? a() : b()) ?? ""}
+                  onInput={(e) => {
+                    const n =
+                      e.currentTarget.value === ""
+                        ? undefined
+                        : Math.max(
+                            0,
+                            Math.min(
+                              (props.capture?.samples.length ?? 1) - 1,
+                              Math.round(+e.currentTarget.value),
+                            ),
+                          );
+                    (v === "A" ? setA : setB)(n);
+                  }}
+                />
+              </label>
+              <span class="sr-only" id={`${id}-cursor-${v}`}>
+                {cursorReadout(v)}
+              </span>
+            </>
           )}
         </For>
-        <span>
+        <output aria-label="Cursor time difference" aria-live="off">
           Δ{" "}
           {a() !== undefined && b() !== undefined && props.capture
             ? `${((Math.abs(a()! - b()!) / props.capture.sample_rate) * 1e6).toFixed(3)} µs`
             : "—"}
-        </span>
+        </output>
       </div>
     </section>
   );

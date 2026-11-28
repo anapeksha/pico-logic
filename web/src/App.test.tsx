@@ -121,7 +121,9 @@ it("shows real connection errors, no fake samples, and disables capture start", 
   expect(
     (screen.getByRole("button", { name: /Start capture/ }) as HTMLButtonElement).disabled,
   ).toBe(true);
-  expect(screen.getByText(/No capture loaded/)).toBeTruthy();
+  expect(screen.getByRole("status", { name: "Capture summary" }).textContent).toContain(
+    "No capture loaded",
+  );
   fireEvent.click(screen.getByRole("tab", { name: "Export capture" }));
   const exports = screen.getByRole("group", { name: "Export capture formats" });
   expect(exports.querySelectorAll('button[data-slot="button"]')).toHaveLength(3);
@@ -339,19 +341,19 @@ it("enables advertised pattern and disables unsupported pretrigger settings", as
       ).disabled,
     ).toBe(false),
   );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Mode" }), {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^Mode\b/ }), {
     key: "ArrowDown",
   });
   expect(
     (await screen.findByRole("option", { name: "pattern" })).getAttribute("aria-disabled"),
   ).not.toBe("true");
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Mode" }), {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^Mode\b/ }), {
     key: "Escape",
   });
   fireEvent.click(screen.getByRole("button", { name: "More trigger options" }));
-  expect((screen.getByLabelText("value") as HTMLInputElement).disabled).toBe(false);
-  expect((screen.getByLabelText("mask") as HTMLInputElement).disabled).toBe(false);
-  expect((screen.getByLabelText("pretrigger percent") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("Pattern value") as HTMLInputElement).disabled).toBe(false);
+  expect((screen.getByLabelText("Pattern mask") as HTMLInputElement).disabled).toBe(false);
+  expect((screen.getByLabelText("Pre-trigger (%)") as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByLabelText("Sample count") as HTMLInputElement).max).toBe("131072");
 });
 it("rejects nonmultiple counts locally and preserves count plus numeric level in PUT", async () => {
@@ -424,7 +426,7 @@ it("keeps unadvertised modes disabled and exposes existing UART/SPI selectors", 
       ).disabled,
     ).toBe(false),
   );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Mode" }), {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^Mode\b/ }), {
     key: "ArrowDown",
   });
   expect(
@@ -433,16 +435,16 @@ it("keeps unadvertised modes disabled and exposes existing UART/SPI selectors", 
   expect(
     (await screen.findByRole("option", { name: "pattern" })).getAttribute("aria-disabled"),
   ).toBe("true");
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Mode" }), {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^Mode\b/ }), {
     key: "Escape",
   });
   fireEvent.click(screen.getByRole("button", { name: "More trigger options" }));
-  expect((screen.getByLabelText("value") as HTMLInputElement).disabled).toBe(true);
-  expect((screen.getByLabelText("mask") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("Pattern value") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("Pattern mask") as HTMLInputElement).disabled).toBe(true);
   expect(screen.getByLabelText("Data bits")).toBeTruthy();
   expect(screen.getByLabelText("Parity")).toBeTruthy();
   expect(screen.getByLabelText("Stop bits")).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Protocol" }), {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^Protocol\b/ }), {
     key: "ArrowDown",
   });
   fireEvent.click(await screen.findByRole("option", { name: "SPI" }));
@@ -463,13 +465,13 @@ it("applies advertised pattern trigger without rewriting numeric mask or value",
       ).disabled,
     ).toBe(false),
   );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Mode" }), {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^Mode\b/ }), {
     key: "ArrowDown",
   });
   fireEvent.click(await screen.findByRole("option", { name: "pattern" }));
   fireEvent.click(screen.getByRole("button", { name: "More trigger options" }));
-  fireEvent.input(screen.getByLabelText("value"), { target: { value: "128" } });
-  fireEvent.input(screen.getByLabelText("mask"), { target: { value: "240" } });
+  fireEvent.input(screen.getByLabelText("Pattern value"), { target: { value: "128" } });
+  fireEvent.input(screen.getByLabelText("Pattern mask"), { target: { value: "240" } });
   fireEvent.click(screen.getByRole("button", { name: "Apply configuration" }));
   await waitFor(() =>
     expect(mock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true),
@@ -563,10 +565,9 @@ it("shows a marginal UART sampling warning even when a loaded capture has no fra
   });
   fireEvent.click(screen.getByRole("button", { name: /Load capture/ }));
   await waitFor(() =>
-    expect(
-      screen.getAllByRole("status").find((node) => !node.hasAttribute("data-ui-sdk-announcer"))!
-        .textContent,
-    ).toContain("4.00 samples per bit"),
+    expect(screen.getByRole("status", { name: "Decoder sampling warning" }).textContent).toContain(
+      "4.00 samples per bit",
+    ),
   );
   expect(screen.getByRole("columnheader", { name: "End sample" })).toBeTruthy();
 });
@@ -665,7 +666,7 @@ it("loads network setup only on demand, validates credentials, and clears a save
   const password = await screen.findByLabelText("Wi-Fi password");
   expect(password.getAttribute("type")).toBe("password");
   fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi for next boot" }));
-  expect(screen.getByText(/1–32 byte SSID/)).toBeTruthy();
+  expect(screen.getByText("Enter a 1–32 byte network name with no NUL character.")).toBeTruthy();
   fireEvent.input(screen.getByLabelText("Network name (SSID)"), { target: { value: "Trusted" } });
   fireEvent.input(password, { target: { value: "password123" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Wi-Fi for next boot" }));

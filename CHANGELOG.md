@@ -6,6 +6,8 @@ Release notes are copied verbatim from the matching version entry below.
 
 ### Added
 
+- Production-browser axe accessibility checks in CI at desktop, mobile and narrow widths, with keyboard/focus regression coverage and no disabled audit rules.
+- Workspace skip navigation, waveform text/logic-level descriptions, named progress/status output, linked validation help/errors, captioned tables and keyboard-focusable scrolling. Preserve focus through channel reordering and error dismissal; respect reduced-motion preferences.
 - Runtime 2.4 GHz WPA2 Personal Wi-Fi setup from the direct setup AP page, with sanitized network status, explicit next-boot save/clear and separate restart controls. Successful station DHCP disables the AP; failed setup or sustained link/address loss returns to recovery AP.
 - One combined version 3 Postcard settings envelope for capture configuration and optional Wi-Fi under key 0 in reserved flash. Legacy JSON v1 and capture-only Postcard v2 remain readable without boot-time rewriting. Credentials are plaintext; clearing is logical, not secure erasure.
 - Complete PLOG v2 file import with bounded size and metadata validation, validated-sample download progress and cancellation that preserves previously displayed data.

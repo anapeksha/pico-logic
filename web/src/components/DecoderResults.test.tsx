@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
 import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
@@ -14,6 +15,17 @@ it("pages all events in groups of 100, focuses repeatedly, and resets on replace
   const [rows, setRows] = createSignal(events);
   const focus = vi.fn();
   render(() => <DecoderResults events={rows()} sampleRate={1000000} onFocus={focus} />);
+  const table = screen.getByRole("table", { name: "Decoded events" });
+  expect(screen.getByRole("columnheader", { name: "Start sample" })).toHaveAttribute(
+    "scope",
+    "col",
+  );
+  expect(screen.getByRole("rowheader", { name: "0" })).toHaveAttribute("scope", "row");
+  expect(screen.getByRole("button", { name: "Next events" })).toHaveAttribute(
+    "aria-controls",
+    table.id,
+  );
+  expect(screen.getByRole("button", { name: "Previous events" })).toBeDisabled();
   expect(screen.getAllByRole("button", { name: /Zoom to event at/ })).toHaveLength(100);
   fireEvent.click(screen.getByRole("button", { name: "Next events" }));
   flush();

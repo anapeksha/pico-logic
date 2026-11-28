@@ -54,6 +54,23 @@ The waveform uses adaptive ns/µs/ms/s time ticks with bounded label density. De
 
 Vite embeds the worker inline as a blob, not an extra asset route; the production output remains only `dist/index.html.gz`. A deployment Content Security Policy must permit `blob:` workers via `worker-src`. Worker unavailability or blocked startup produces an explicit error; there is no synchronous fallback. This architecture is not a claim of measured smoothness or frame-drop-free performance.
 
+## Accessibility checks
+
+The instrument uses visible-label names, labelled groups/tables, keyboard-operable Select/tabs, linked form help/errors and status announcements. A skip link reaches the workspace. Focused waveform navigation is described in text; A/B cursor fields expose physical channel logic levels without requiring the canvas image. Scrollable tables have focusable, named containers. Reduced-motion preferences shorten UI transitions.
+
+Run the production-browser axe suite from `web/`:
+
+```sh
+npx playwright install chromium
+npm run test:a11y
+# Or use an already installed Chrome locally:
+PLAYWRIGHT_CHANNEL=chrome npm run test:a11y
+```
+
+`test:a11y` builds the same single gzip page embedded by firmware. `playwright.config.ts` starts the loopback-only `dev/a11y-server.ts` with the in-memory mock API, never a physical board. Colocated `src/App.a11y.pw.ts` checks WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and axe best practices—including color contrast—with no disabled rules or document exclusions. Desktop, 390 px mobile and 320 px narrow projects cover idle/offline/error states, capture/decoders, open Select portals, channel preferences, pagination, exports/imports, download cancellation and Wi-Fi forms. Keyboard assertions cover skip/focus, Select Escape, tabs, table scrolling, reorder and event navigation. Axe and Playwright are development-only; they are not bundled into firmware.
+
+CI runs these checks in the existing `verify` job. Browser diagnostics live under ignored `target/playwright-a11y/`; synthetic setup credentials are used and browser tracing is disabled. Axe incomplete findings are retained as manual-review outcomes, not silently counted as passes. Passing automated checks is not full WCAG conformance: VoiceOver/NVDA, other browser engines, touch/zoom and non-text visual interpretation still require manual qualification.
+
 ## Runtime Wi-Fi setup
 
 On the board’s direct AP page, load **Wi-Fi setup**, enter a 1–32-byte UTF-8 SSID without NUL and an 8–63-character printable ASCII password, then save. Support is 2.4 GHz WPA2 Personal/AES. Save or clear changes only the next boot; **Restart device now** is a separate, disconnecting action. Stop acquisition and finish or cancel downloads before setup. Network status is read-only in station mode and never returns the saved SSID or password.

@@ -1,12 +1,23 @@
 // Solid UI table composition. See LICENSE.
 import { type ComponentProps } from "@solidjs/web";
 import { cn } from "~/lib/utils";
+import { omit } from "solid-js";
 
-const Table = (props: ComponentProps<"table">) => (
-  <div class="relative w-full overflow-x-auto" data-slot="table-container">
-    <table data-slot="table" {...props} class={cn("w-full caption-bottom text-sm", props.class)} />
-  </div>
-);
+type TableProps = ComponentProps<"table"> & { scrollLabel?: string };
+const Table = (props: TableProps) => {
+  const rest = omit(props, "scrollLabel");
+  return (
+    <div
+      class="relative w-full overflow-x-auto"
+      data-slot="table-container"
+      tabindex={0}
+      role="region"
+      aria-label={props.scrollLabel ?? "Scrollable table"}
+    >
+      <table data-slot="table" {...rest} class={cn("w-full caption-bottom text-sm", props.class)} />
+    </div>
+  );
+};
 const TableHeader = (props: ComponentProps<"thead">) => (
   <thead data-slot="table-header" {...props} class={cn("[&_tr]:border-b", props.class)} />
 );

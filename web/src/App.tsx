@@ -15,7 +15,17 @@ import SelectField from "./components/SelectField";
 import { useInstrument } from "./hooks/useInstrument";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CaptureControls from "./components/CaptureControls";
-import { createEffect, createSignal, Errored, Loading, lazy, onCleanup, For, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  Errored,
+  Loading,
+  lazy,
+  onCleanup,
+  For,
+  Show,
+} from "solid-js";
 import { supportsTrigger, parseCapture, MAX_SAMPLES, type Config } from "./services/api";
 import { save } from "./utils/exports";
 import { exportCapture, type DecoderSettings } from "./services/analysis";
@@ -44,6 +54,7 @@ function Instrument() {
   const overlays = createOverlays();
   const toast = createToaster({ overlays });
   const instrument = useInstrument((message) => toast.success(message));
+  const id = createUniqueId();
   const [draft, setConfig] = createSignal<Config>();
   const config = () => draft() ?? instrument.config.data ?? initial;
   const device = () => instrument.device.data ?? undefined;
@@ -85,14 +96,25 @@ function Instrument() {
         ? "Retry download"
         : "Load capture";
   const [error, setError] = createSignal("");
+  let errorSource: HTMLElement | undefined;
+  const dismissError = () => {
+    setError("");
+    const target =
+      errorSource?.isConnected && !errorSource.matches(":disabled")
+        ? errorSource
+        : document.getElementById("capture-workspace");
+    target?.focus();
+  };
   const diagnosticError = () =>
     instrument.diagnostics.isError ? "Device details aren’t available right now." : "";
   const refresh = () => instrument.refresh();
   async function perform(fn: () => Promise<unknown>) {
+    const source = document.activeElement;
     setError("");
     try {
       await fn();
     } catch (error) {
+      errorSource = source instanceof HTMLElement ? source : undefined;
       if (import.meta.env.DEV) console.error(error);
       setError(
         error instanceof Error &&
@@ -244,6 +266,9 @@ function Instrument() {
   );
   return (
     <main class="instrument">
+      <a class="skip-link" href="#capture-workspace">
+        Skip to capture workspace
+      </a>
       <Toaster toaster={toast} />
       <header class="app-header">
         <div class="brand">
@@ -257,8 +282,10 @@ function Instrument() {
           </div>
         </div>
         <div class="connection">
-          <span class={["dot", { online: connected() }]} />
-          {connected() ? "Device connected" : "Device unavailable"}
+          <span class={["dot", { online: connected() }]} aria-hidden="true" />
+          <span role="status" aria-label="Connection status" aria-atomic="true">
+            {connected() ? "Device connected" : "Device unavailable"}
+          </span>
 
           <Button
             variant="ghost"
@@ -268,7 +295,7 @@ function Instrument() {
             <FiRefreshCw aria-hidden="true" /> Refresh
           </Button>
         </div>
-        <div class="capture-actions">
+        <div class="capture-actions" role="group" aria-label="Capture commands">
           {" "}
           <Button
             class="primary"
@@ -320,7 +347,7 @@ function Instrument() {
       <Show when={error()}>
         <Alert class="error">
           {error()}
-          <Button aria-label="Dismiss notification" onClick={() => setError("")}>
+          <Button aria-label="Dismiss notification" onClick={dismissError}>
             <FiX aria-hidden="true" />
           </Button>
         </Alert>
@@ -358,11 +385,19 @@ function Instrument() {
             })
           }
         />
-        <div class="content">
+        <div
+          class="content"
+          id="capture-workspace"
+          tabindex={-1}
+          role="region"
+          aria-labelledby={`${id}-workspace-title`}
+        >
           <div class="toolbar panel">
             <div>
-              <h2 class="scroll-m-20 font-semibold tracking-tight">Capture workspace</h2>
-              <p class="hint">
+              <h2 id={`${id}-workspace-title`} class="scroll-m-20 font-semibold tracking-tight">
+                Capture workspace
+              </h2>
+              <p class="hint" role="status" aria-label="Capture summary" aria-atomic="true">
                 {capture()
                   ? `${capture()!.samples.length.toLocaleString()} samples · ${(capture()!.sample_rate / 1e6).toFixed(2)} MHz`
                   : "No capture loaded. Start a capture to explore your signals."}
@@ -384,6 +419,8 @@ function Instrument() {
               <Input
                 type="file"
                 accept=".plog"
+                aria-invalid={importError() ? "true" : undefined}
+                aria-describedby={`${id}-import-help${importError() ? ` ${id}-import-error` : ""}`}
                 disabled={active() || instrument.start.isPending}
                 onChange={(e) => {
                   void importFile(e.currentTarget.files?.[0]);
@@ -391,17 +428,25 @@ function Instrument() {
                 }}
               />
             </label>
-            <p class="hint">
+            <p class="hint" id={`${id}-import-help`}>
               Imported captures stay in browser memory and replace the displayed capture.
             </p>
             <Show when={importBusy()}>
               <p role="status">Opening capture file…</p>
             </Show>
             <Show when={importError()}>
-              <Alert variant="destructive">{importError()}</Alert>
+              <Alert id={`${id}-import-error`} variant="destructive">
+                {importError()}
+              </Alert>
             </Show>
             <Show when={instrument.capture.isFetching}>
-              <p role="status">
+              <progress
+                aria-label="Capture download progress"
+                aria-describedby={`${id}-download-status`}
+                value={instrument.downloadProgress()?.received}
+                max={instrument.downloadProgress()?.total ?? 1}
+              />
+              <p id={`${id}-download-status`} role="status">
                 Downloading capture: {instrument.downloadProgress()?.received ?? 0}/
                 {instrument.downloadProgress()?.total ?? "…"} validated samples
               </p>
@@ -423,7 +468,7 @@ function Instrument() {
             </Loading>
           </Errored>
           <Tabs defaultValue="decode" class="panel tabs">
-            <TabsList variant="line">
+            <TabsList variant="line" aria-label="Instrument tools">
               <TabsTrigger value="decode">Protocol decoders</TabsTrigger>
               <TabsTrigger value="export">Export capture</TabsTrigger>
               <TabsTrigger value="device">Device & status</TabsTrigger>
@@ -506,7 +551,7 @@ function Instrument() {
                 </Show>
               </div>
               <Show when={decoded().warning}>
-                <p role="status" class="hint">
+                <p role="status" aria-label="Decoder sampling warning" class="hint">
                   {decoded().warning}
                 </p>
               </Show>
