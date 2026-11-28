@@ -1,4 +1,4 @@
-import { PackedSummary, tracePath } from "../utils/waveform";
+import { PackedSummary, tracePath, timeTicks } from "../utils/waveform";
 import { ZoomIn, ZoomOut, Maximize } from "@lucide/solid";
 import ChannelSettings, { type Lane } from "./ChannelSettings";
 import { Input } from "./ui/input";
@@ -22,6 +22,7 @@ export default function Waveform(props: {
   capture?: Capture;
   events?: Event[];
   channelMask?: number;
+  focus?: { start: number; end: number };
 }) {
   let canvas!: HTMLCanvasElement;
   let host!: HTMLDivElement;
@@ -72,6 +73,24 @@ export default function Waveform(props: {
       setSpan(Math.max(1, c?.samples.length ?? 1000));
       setA(undefined);
       setB(undefined);
+    },
+  );
+  createEffect(
+    () => ({ focus: props.focus, length: props.capture?.samples.length ?? 0 }),
+    ({ focus, length }) => {
+      if (
+        !focus ||
+        !length ||
+        !Number.isFinite(focus.start) ||
+        !Number.isFinite(focus.end) ||
+        focus.end <= focus.start
+      )
+        return;
+      const range = Math.max(1, Math.min(length, (focus.end - focus.start) * 1.2));
+      setSpan(range);
+      setStart(Math.max(0, Math.min(length - range, focus.start - range / 12)));
+      canvas?.focus({ preventScroll: true });
+      canvas?.scrollIntoView?.({ block: "nearest" });
     },
   );
   onSettled(() => {
@@ -162,20 +181,15 @@ export default function Waveform(props: {
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         ctx.clearRect(0, 0, w, 440);
         ctx.font = "11px monospace";
-        for (let x = 80; x < w; x += (w - 80) / 10) {
+        for (const tick of c ? timeTicks(s, range, c.sample_rate, w - 80) : []) {
+          const x = tick.x;
           ctx.strokeStyle = "#253044";
           ctx.beginPath();
           ctx.moveTo(x, 0);
           ctx.lineTo(x, 440);
           ctx.stroke();
           ctx.fillStyle = "#8494ac";
-          ctx.fillText(
-            c
-              ? `${(((s + ((x - 80) / (w - 80)) * range) / c.sample_rate) * 1e6).toFixed(2)} µs`
-              : "—",
-            x + 3,
-            15,
-          );
+          ctx.fillText(tick.label, x + 3, 15);
         }
         for (let row = 0; row < visibleLanes.length; row++) {
           const lane = visibleLanes[row],

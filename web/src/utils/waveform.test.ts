@@ -1,5 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { PackedSummary, tracePath, type PackedPoint } from "./waveform";
+import { PackedSummary, tracePath, timeTicks, type PackedPoint } from "./waveform";
+
+describe("timeTicks", () => {
+  it.each([80, 180, 240, 720, 1400])("bounds labels at %i pixels without overlap", (width) => {
+    for (const [start, span, rate] of [
+      [0, 131072, 100000],
+      [65000, 131, 1000000],
+      [0, 1, 10000000],
+    ]) {
+      const ticks = timeTicks(start, span, rate, width);
+      expect(ticks.length).toBeGreaterThan(0);
+      expect(ticks.length).toBeLessThanOrEqual(17);
+      for (let i = 0; i < ticks.length; i++) {
+        expect(ticks[i].x).toBeGreaterThanOrEqual(80);
+        expect(ticks[i].x + ticks[i].label.length * 7 + 6).toBeLessThanOrEqual(80 + width);
+        if (i)
+          expect(ticks[i].x).toBeGreaterThanOrEqual(
+            ticks[i - 1].x + ticks[i - 1].label.length * 7 + 12,
+          );
+      }
+    }
+  });
+  it("chooses readable seconds, milliseconds, microseconds and nanoseconds", () => {
+    for (const [span, unit] of [
+      [2000000, "s"],
+      [10000, "ms"],
+      [100, "µs"],
+      [0.1, "ns"],
+    ] as const)
+      expect(timeTicks(0, span, 1000000, 720)[0].label.endsWith(` ${unit}`)).toBe(true);
+    expect(timeTicks(0, 100, 1000000, 0)).toEqual([]);
+    expect(timeTicks(0, 100, 0, 720)).toEqual([]);
+  });
+});
 
 describe("tracePath", () => {
   it("uses exact sample-position step-after coordinates and physical channel bits", () => {

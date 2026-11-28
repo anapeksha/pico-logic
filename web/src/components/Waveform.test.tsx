@@ -258,6 +258,23 @@ it("coalesces viewport events into one path rebuild and skips rebuilds for curso
   expect(points).not.toHaveBeenCalled();
 });
 
+it("focuses selected decoder intervals with padding and accepts repeated selections", () => {
+  const [focus, setFocus] = createSignal<{ start: number; end: number }>();
+  const points = vi.spyOn(PackedSummary.prototype, "points");
+  renderWaveform(() => <Waveform capture={capture} focus={focus()} />);
+  setFocus({ start: 200, end: 300 });
+  flushPaint();
+  expect(points).toHaveBeenLastCalledWith(190, 120, 720);
+  expect(document.activeElement).toBe(screen.getByLabelText(/Eight digital/));
+  fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+  setFocus({ start: 200, end: 300 });
+  flushPaint();
+  expect(points).toHaveBeenLastCalledWith(190, 120, 720);
+  setFocus({ start: 990, end: 1000 });
+  flushPaint();
+  expect(points).toHaveBeenLastCalledWith(988, 12, 720);
+});
+
 it("labels marker with actual trigger mode, not a source kind", () => {
   renderWaveform(() => <Waveform capture={capture} />);
   expect(text.mock.calls.some((args) => args[0] === "T: level")).toBe(true);
