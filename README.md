@@ -1,17 +1,19 @@
 # Pico Logic
 
-An eight-channel logic analyzer for **Raspberry Pi Pico 2 W / WH**, with a browser dashboard served over the board’s own Wi-Fi network.
+An eight-channel logic analyzer for **Raspberry Pi Pico 2 W / WH**, with a browser dashboard served over Wi-Fi.
 
 - Capture GP0–GP7 at selectable rates from 100 kHz to 10 MHz, up to 131072 samples.
 - Immediate, rising, falling, level and masked-pattern triggers, subject to advertised device capabilities.
 - Inspect waveforms with zoom, pan and A/B cursors; decode UART, SPI and I²C in the browser.
-- Download binary PLOG, CSV and VCD exports.
+- Import complete PLOG v2 captures, navigate decoded events and export PLOG, CSV or VCD.
 
 **Limits:** Acquisition uses finite captures at configured rates of 100 kHz–10 MHz. Pretrigger is unsupported. Hardware timing, sustained Wi-Fi reliability and rendering performance remain unqualified; configured rates are not measured guarantees.
 
 ## Connect and capture
 
 After flashing, join **`PicoLogic`** with password **`pico-logic-setup`**, then open **http://192.168.4.1/**. This local network does not provide internet access. The password is public: use a trusted bench network.
+
+Optionally, open **Wi-Fi setup** on that AP page to save a **2.4 GHz WPA2 Personal** network, then restart explicitly. On successful connection the setup AP disappears; find the board’s IPv4 address in your router’s lease table and open it in your browser. Failed connection or sustained connection loss returns to the recovery AP. Use only trusted networks: HTTP and capture controls are unauthenticated, and saved credentials are plaintext in flash. Clearing saved Wi-Fi applies on next boot and is not secure erasure.
 
 Connect common ground, select channels, sample rate/count and trigger, apply the configuration, start a capture to download and display it automatically. Display names, colors, ordering and visibility do not change physical channel identity or raw exports.
 
