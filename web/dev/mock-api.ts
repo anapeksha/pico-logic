@@ -1,6 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { MAX_SAMPLES, TRIGGER_MODES, type Config } from "../src/services/api.ts";
+import {
+  MAX_SAMPLES,
+  TRIGGER_MODES,
+  type Config,
+  type NetworkStatus,
+} from "../src/services/api.ts";
 import { binary } from "../src/utils/exports.ts";
 
 const rates = [100000, 500000, 1000000, 2000000, 5000000, 10000000];
@@ -80,7 +85,7 @@ export function validateConfig(value: unknown): Config {
 }
 
 // Fixed-memory request intake, including a deadline for incomplete/slow bodies.
-async function readConfig(req: IncomingMessage): Promise<Config> {
+async function readJson(req: IncomingMessage): Promise<unknown> {
   const body = Buffer.alloc(1024);
   let length = 0;
   await new Promise<void>((resolve, reject) => {
@@ -124,12 +129,23 @@ async function readConfig(req: IncomingMessage): Promise<Config> {
   } catch {
     return fail(400, "malformed configuration JSON");
   }
-  return validateConfig(value);
+  return value;
 }
 
 export function createMockHandler(now = Date.now) {
   const boot = now();
   let config = structuredClone(defaults);
+  // Process-memory only, shared across requests; never echo credentials. No actual station join.
+  let credentials: { ssid: string; password: string } | undefined;
+  const network: NetworkStatus = {
+    mode: "ap",
+    address: "192.168.4.1",
+    configured: false,
+    link_up: true,
+    connected: false,
+    last_error: null,
+    reboot_required: false,
+  };
   let acquired: Config | undefined;
   let samples: Uint8Array | undefined;
   let state = "idle",
@@ -204,7 +220,65 @@ export function createMockHandler(now = Date.now) {
         trigger_index: state === "complete" ? 0 : null,
         error: lastError,
       });
+      const setupAccess = () => {
+        // Development-only exception: allow loopback Vite authorities with a matching Origin.
+        // Real firmware still pins Host/Origin to 192.168.4.1; this mock adds no CORS support.
+        const host = req.headers.host ?? "";
+        const allowed = /^(192\.168\.4\.1(?::80)?|localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?)$/.test(
+          host,
+        );
+        if (
+          network.mode !== "ap" ||
+          !allowed ||
+          req.headers["x-pico-setup"] !== "1" ||
+          (req.headers.origin !== undefined && req.headers.origin !== `http://${host}`) ||
+          (req.headers["sec-fetch-site"] !== undefined &&
+            !["same-origin", "none"].includes(String(req.headers["sec-fetch-site"])))
+        )
+          fail(403, "network setup denied");
+        if (active()) fail(409, "capture active");
+      };
       switch (route) {
+        case "GET /api/v1/network":
+        case "GET /api/v1/network/config":
+          return send(200, network);
+        case "PUT /api/v1/network/config": {
+          setupAccess();
+          const value = object(await readJson(req));
+          if (
+            Object.keys(value).some((key) => !["ssid", "password"].includes(key)) ||
+            typeof value.ssid !== "string" ||
+            typeof value.password !== "string"
+          )
+            fail(400, "invalid network configuration");
+          const ssid = value.ssid as string,
+            password = value.password as string;
+          if (
+            !Buffer.byteLength(ssid) ||
+            Buffer.byteLength(ssid) > 32 ||
+            ssid.includes("\0") ||
+            !/^[\x20-\x7e]{8,63}$/.test(password)
+          )
+            fail(422, "SSID must contain 1 to 32 bytes and password 8 to 63 bytes");
+          update();
+          setupAccess();
+          credentials = { ssid, password };
+          network.configured = true;
+          network.reboot_required = true;
+          return send(200, network);
+        }
+        case "DELETE /api/v1/network/config":
+          setupAccess();
+          credentials = undefined;
+          network.configured = false;
+          network.reboot_required = true;
+          return send(200, network);
+        case "POST /api/v1/network/restart":
+          setupAccess();
+          network.reboot_required = false;
+          network.mode = "ap";
+          network.last_error = credentials ? "Development mock does not join Wi-Fi networks" : null;
+          return send(200, { restarting: true });
         case "GET /api/v1/device":
           return send(200, {
             name: "PicoLogic (development mock)",
@@ -254,7 +328,7 @@ export function createMockHandler(now = Date.now) {
         case "GET /api/v1/capture/config":
           return send(200, config);
         case "PUT /api/v1/capture/config": {
-          const next = await readConfig(req);
+          const next = validateConfig(await readJson(req));
           update();
           if (active()) fail(409, "capture is active");
           config = next;

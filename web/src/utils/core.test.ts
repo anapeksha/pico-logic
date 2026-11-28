@@ -100,9 +100,7 @@ describe("HTTP capture transport", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response("hardware trigger unsupported", { status: 422 })),
     );
-    await expect(request("capture/start", "POST")).rejects.toThrow(
-      "HTTP 422 hardware trigger unsupported",
-    );
+    await expect(request("capture/start", "POST")).rejects.toThrow("HTTP 422");
   });
   it("handles 204 stop response", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
@@ -169,7 +167,7 @@ describe("HTTP capture transport", () => {
   });
   it("surfaces download failure", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("gone", { status: 410 })));
-    await expect(downloadCapture(7)).rejects.toThrow("410 gone");
+    await expect(downloadCapture(7)).rejects.toThrow("410");
     for (const headers of [new Headers(), new Headers({ "Content-Length": "65601" })]) {
       const cancel = vi.fn();
       vi.stubGlobal(

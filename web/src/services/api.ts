@@ -25,7 +25,45 @@ export type Capture = {
   samples: Uint8Array;
 };
 export type CaptureStatus = { state: string; capture_id?: number; [key: string]: unknown };
+export type NetworkStatus = {
+  mode: "connecting" | "station" | "ap";
+  address: string;
+  configured: boolean;
+  link_up: boolean;
+  connected: boolean;
+  last_error: string | null;
+  reboot_required: boolean;
+};
+export type NetworkConfig = { ssid: string; password: string };
+export type DownloadProgress = { received: number; total: number };
 export const REQUEST_TIMEOUT_MS = 15000;
+
+// Firmware has two HTTP sessions. Hold the slot through body consumption.
+let sessions = 0;
+const waiters: (() => void)[] = [];
+async function acquireSession(signal: AbortSignal): Promise<() => void> {
+  signal.throwIfAborted();
+  if (sessions >= 2) {
+    await new Promise<void>((resolve, reject) => {
+      const ready = () => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      };
+      const abort = () => {
+        const index = waiters.indexOf(ready);
+        if (index >= 0) waiters.splice(index, 1);
+        reject(signal.reason);
+      };
+      waiters.push(ready);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  } else sessions++;
+  return () => {
+    const next = waiters.shift();
+    if (next) next();
+    else sessions--;
+  };
+}
 export const TRIGGER_MODES = ["immediate", "rising", "falling", "level", "pattern"] as const;
 export type Device = {
   name: string;
@@ -58,7 +96,9 @@ async function withResponse<T>(
       ),
     REQUEST_TIMEOUT_MS,
   );
+  let release: (() => void) | undefined;
   try {
+    release = await acquireSession(controller.signal);
     controller.signal.throwIfAborted();
     return await consume(
       await fetch(url, { ...init, signal: controller.signal }),
@@ -68,6 +108,7 @@ async function withResponse<T>(
     if (controller.signal.aborted) throw controller.signal.reason;
     throw error;
   } finally {
+    release?.();
     clearTimeout(timer);
     signal?.removeEventListener("abort", cancel);
   }
@@ -77,22 +118,33 @@ export async function request<T>(
   method = "GET",
   body?: unknown,
   signal?: AbortSignal,
+  init: Pick<RequestInit, "headers"> = {},
 ): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (body !== undefined) headers.set("Content-Type", "application/json");
   return withResponse(
     `/api/v1/${path}`,
     {
       method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     },
     async (response, bodySignal) => {
       if (response.ok && response.status === 204) return undefined as T;
       const text = new TextDecoder().decode(await responseBody(response, bodySignal, 16384));
-      if (!response.ok) throw new Error(`${method} ${path}: HTTP ${response.status} ${text}`);
+      if (!response.ok) throw new Error(`${method} ${path}: HTTP ${response.status}`);
       return JSON.parse(text) as T;
     },
     signal,
   );
+}
+export function setupRequest<T>(
+  path: string,
+  method: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  return request<T>(path, method, body, signal, { headers: { "X-Pico-Setup": "1" } });
 }
 export const MAX_SAMPLES = 131072;
 const SUPPORTED_SAMPLE_RATES = [100000, 500000, 1000000, 2000000, 5000000, 10000000];
@@ -223,7 +275,11 @@ export function parseCapture(buffer: ArrayBuffer | Uint8Array): Capture {
     samples: bytes.subarray(p),
   };
 }
-export async function downloadCapture(id: number, signal?: AbortSignal): Promise<Capture> {
+export async function downloadCapture(
+  id: number,
+  signal?: AbortSignal,
+  progress?: (value: DownloadProgress) => void,
+): Promise<Capture> {
   let first: Capture | undefined;
   let offset = 0;
   let samples: Uint8Array | undefined;
@@ -232,10 +288,10 @@ export async function downloadCapture(id: number, signal?: AbortSignal): Promise
       `/api/v1/capture/data?capture_id=${id}&offset=${offset}&length=65536`,
       {},
       async (r, bodySignal) => {
-        if (!r.ok)
-          throw new Error(
-            `Capture download: HTTP ${r.status} ${new TextDecoder().decode(await responseBody(r, bodySignal))}`,
-          );
+        if (!r.ok) {
+          await responseBody(r, bodySignal);
+          throw new Error(`Capture download: HTTP ${r.status}`);
+        }
         return parseCapture(await responseBody(r, bodySignal));
       },
       signal,
@@ -259,6 +315,8 @@ export async function downloadCapture(id: number, signal?: AbortSignal): Promise
       throw new Error("Capture download made no progress");
     samples!.set(c.samples, offset);
     offset += c.samples.length;
+    signal?.throwIfAborted();
+    progress?.({ received: offset, total: first.total_samples });
   } while (offset < first.total_samples);
   return { ...first, offset: 0, samples: samples! };
 }

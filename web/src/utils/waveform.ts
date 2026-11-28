@@ -43,6 +43,57 @@ export function tracePath(
       .curve(curveStepAfter)(trace) ?? ""
   );
 }
+export type TimeTick = { x: number; label: string };
+
+/** Nice time steps with a conservative monospace label budget, independent of sample density. */
+export function timeTicks(
+  start: number,
+  span: number,
+  rate: number,
+  plotWidth: number,
+): TimeTick[] {
+  if (
+    ![start, span, rate, plotWidth].every(Number.isFinite) ||
+    span <= 0 ||
+    rate <= 0 ||
+    plotWidth <= 0
+  )
+    return [];
+  const from = start / rate;
+  const duration = span / rate;
+  const end = from + duration;
+  const magnitude = Math.max(Math.abs(from), Math.abs(end));
+  const unit = magnitude >= 1 ? 1 : magnitude >= 1e-3 ? 1e-3 : magnitude >= 1e-6 ? 1e-6 : 1e-9;
+  const suffix = unit === 1 ? "s" : unit === 1e-3 ? "ms" : unit === 1e-6 ? "µs" : "ns";
+  let count = Math.max(1, Math.min(16, Math.floor(plotWidth / 80)));
+  let ticks: TimeTick[] = [];
+  // A lower tick budget can only increase spacing; at most sixteen candidates are visited.
+  for (; count >= 1; count--) {
+    const rawStep = duration / count;
+    const power = 10 ** Math.floor(Math.log10(rawStep));
+    const fraction = rawStep / power;
+    const step = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * power;
+    const decimals = Math.max(0, Math.min(10, -Math.floor(Math.log10(step / unit))));
+    ticks = [];
+    const first = Math.ceil(from / step - 1e-9);
+    for (let index = first; index <= first + count + 1; index++) {
+      const seconds = index * step;
+      const x = ((seconds - from) / duration) * plotWidth;
+      if (x < -0.01 || x > plotWidth) continue;
+      const label = `${(seconds / unit).toFixed(decimals)} ${suffix}`;
+      if (x + label.length * 7 + 6 <= plotWidth) ticks.push({ x: 80 + Math.max(0, x), label });
+    }
+    if (
+      ticks.every(
+        (tick, index) =>
+          index === 0 || tick.x - ticks[index - 1].x >= ticks[index - 1].label.length * 7 + 12,
+      )
+    )
+      return ticks;
+  }
+  return ticks;
+}
+
 const BLOCK = 256;
 
 /** Immutable capture buffers only. One linear build; subsequent queries skip whole blocks. */

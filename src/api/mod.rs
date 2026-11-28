@@ -27,10 +27,13 @@ pub enum Command {
     },
 }
 pub static COMMAND: Channel<CriticalSectionRawMutex, Command, 1> = Channel::new();
+pub static RESTART: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 pub static ABORT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 pub static STATE: Mutex<CriticalSectionRawMutex, AppState> = Mutex::new(AppState::new());
 
 pub struct AppState {
+    pub restart_pending: bool,
+    pub network: crate::diagnostics::NetworkStatus,
     pub config: CaptureConfig,
     pub storage: Option<crate::storage::Storage>,
     pub capture_config: Option<CaptureConfig>,
@@ -48,20 +51,9 @@ pub struct AppState {
 impl AppState {
     const fn new() -> Self {
         Self {
-            config: CaptureConfig {
-                sample_rate: 1_000_000,
-                sample_count: 65_536,
-                channel_mask: 255,
-                trigger: protocol::Trigger {
-                    mode: protocol::TriggerMode::Immediate,
-                    channel: 0,
-                    level: true,
-                    value: 0,
-                    mask: 255,
-                    pretrigger_percent: 0,
-                    timeout_ms: 0,
-                },
-            },
+            restart_pending: false,
+            network: crate::diagnostics::NetworkStatus::new(),
+            config: crate::wifi_settings::DEFAULT_CONFIG,
             storage: None,
             capture_config: None,
             last_duration_us: None,

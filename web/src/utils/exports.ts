@@ -1,13 +1,13 @@
 import { validateCaptureMetadata, type Capture } from "../services/api.ts";
 export function csv(c: Capture): string {
   const channels = Array.from({ length: 8 }, (_, i) => i).filter((i) => c.channel_mask & (1 << i));
-  return [
-    "sample,time_s," + channels.map((i) => `D${i}`).join(","),
-    ...Array.from(
-      c.samples,
-      (v, i) => `${i},${i / c.sample_rate},${channels.map((ch) => (v >> ch) & 1).join(",")}`,
-    ),
-  ].join("\n");
+  const lines = ["sample,time_s," + channels.map((i) => `D${i}`).join(",")];
+  for (let i = 0; i < c.samples.length; i++) {
+    let line = `${i},${i / c.sample_rate}`;
+    for (const ch of channels) line += `,${(c.samples[i] >> ch) & 1}`;
+    lines.push(line);
+  }
+  return lines.join("\n");
 }
 export function vcd(c: Capture): string {
   const channels = Array.from({ length: 8 }, (_, i) => i).filter((i) => c.channel_mask & (1 << i));
@@ -21,7 +21,10 @@ export function vcd(c: Capture): string {
   ];
   const rate = BigInt(c.sample_rate);
   let prev = -1;
-  c.samples.forEach((v, i) => {
+  c.samples.forEach((sample, i) => {
+    // Ignore disabled-pin activity before doing BigInt timestamp work. Compare
+    // against the masked previous snapshot, not the raw eight-pin sample.
+    const v = sample & c.channel_mask;
     if (v !== prev) {
       lines.push(`#${(BigInt(i) * 1_000_000_000_000n + rate / 2n) / rate}`);
       for (const ch of channels)
@@ -32,7 +35,7 @@ export function vcd(c: Capture): string {
   });
   return lines.join("\n") + "\n";
 }
-export function binary(c: Capture): Uint8Array {
+export function binary(c: Capture): Uint8Array<ArrayBuffer> {
   validateCaptureMetadata(c, c.samples.length);
   const header: number[] = [80, 76, 79, 71, 2];
   const uint = (value: number) => {

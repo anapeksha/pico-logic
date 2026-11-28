@@ -4,8 +4,25 @@ Release notes are copied verbatim from the matching version entry below.
 
 ## [Unreleased]
 
+### Added
+
+- Runtime 2.4 GHz WPA2 Personal Wi-Fi setup from the direct setup AP page, with sanitized network status, explicit next-boot save/clear and separate restart controls. Successful station DHCP disables the AP; failed setup or sustained link/address loss returns to recovery AP.
+- One combined version 3 Postcard settings envelope for capture configuration and optional Wi-Fi under key 0 in reserved flash. Legacy JSON v1 and capture-only Postcard v2 remain readable without boot-time rewriting. Credentials are plaintext; clearing is logical, not secure erasure.
+- Complete PLOG v2 file import with bounded size and metadata validation, validated-sample download progress and cancellation that preserves previously displayed data.
+- Full decoder event counts with 100-event pagination and Zoom to event canvas navigation; adaptive ns/µs/ms/s waveform ticks with bounded label density.
+- Debounced decoder analysis and cancelable exports in inline blob Web Workers, with busy/error states, stale-result suppression and no synchronous fallback. Production still emits a single gzip page; deployment CSP must allow blob workers.
+
+### Security and qualification
+
+- Restrict network writes/restart to AP mode with pinned setup Host, same-origin checks and a custom setup header, without CORS. Setup remains plaintext HTTP on a public trusted-local AP, not authentication; station-LAN reads and capture controls remain unauthenticated.
+- Bound station authentication plus DHCP to 30 seconds and AP recovery to eight seconds before MCU reset; monitor station availability once per second and recover after 30 seconds of loss. Radio initialization and executor hard hangs are not guaranteed bounded. Wireless recovery, physical persistence and power-loss behavior still need hardware qualification.
+- Runtime credentials are not built into ELF/UF2 artifacts, but device flash readbacks may contain secrets and must not be published.
+
 ### Changed
 
+- Limit browser transport to two requests held through response bodies, stage control refreshes and poll capture status at 500 ms active/10 seconds idle without hidden-tab or focus/reconnect bursts. Keep device lifecycle and imported/downloaded capture data in TanStack Query, separate from local analysis/display preferences.
+- Ignore disabled-channel-only transitions in VCD exports while preserving independent BigInt timestamp rounding.
+- Extend the development mock with localhost setup/configured/restart simulation, without actual Wi-Fi joining. Real-device provisioning requires the direct AP page, not a Vite proxy.
 - Show Load capture only for a completed capture not already displayed, with explicit loading and retry labels. Keep file exports separate and available for loaded data during transfers.
 - Replace the full chart framework with direct D3 step-after SVG paths, removing unused chart interaction and animation work from zoom/pan updates while preserving digital pulses and cursor alignment.
 - Remove the pan slider in favor of pointer-anchored wheel zoom and drag-panning, with horizontal/Shift-scroll and canvas keyboard navigation. Keep both capture boundaries reachable at every zoom.
