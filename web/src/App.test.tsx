@@ -286,10 +286,14 @@ it("loads an existing capture on demand, retries failure, and hides the loaded a
   fireEvent.click(retry);
   await waitFor(() => expect(attempts).toBe(2));
 
-  expect(
-    ((await screen.findByRole("button", { name: "Loading capture…" })) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
+  const progress = await screen.findByRole("progressbar", { name: "Downloading capture" });
+  expect(progress.tagName).toBe("DIV");
+  expect(progress.hasAttribute("aria-valuenow")).toBe(false);
+  expect(progress.closest(".workspace-toolbar")).not.toBeNull();
+  expect(progress.closest(".capture-transfer-panel")).toBeNull();
+  const header = progress.closest(".workspace-toolbar")!;
+  expect(header.textContent).toContain("0/… validated samples");
+  expect(header.querySelector("button")?.textContent).toContain("Cancel download");
   finish(
     new Response(
       binary({
@@ -319,7 +323,7 @@ it("loads an existing capture on demand, retries failure, and hides the loaded a
   expect(attempts).toBe(2);
   fireEvent.click(next);
   await waitFor(() => expect(attempts).toBe(3));
-  await screen.findByRole("button", { name: "Loading capture…" });
+  await screen.findByRole("progressbar", { name: "Downloading capture" });
   fireEvent.click(screen.getByRole("tab", { name: "Export capture" }));
   const exports = screen.getByRole("group", { name: "Export capture formats" });
   for (const button of exports.querySelectorAll("button")) expect(button.disabled).toBe(false);

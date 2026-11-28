@@ -12,6 +12,7 @@ import { Alert } from "./components/ui/alert";
 import { ButtonGroup } from "./components/ui/button-group";
 import { Separator } from "./components/ui/separator";
 import { Input } from "./components/ui/input";
+import { Progress, ProgressLabel, ProgressValue } from "./components/ui/progress";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "./components/ui/field";
 import SelectField from "./components/SelectField";
 import { useInstrument } from "./hooks/useInstrument";
@@ -405,7 +406,35 @@ function Instrument() {
                   : "No capture loaded. Start a capture to explore your signals."}
               </p>
             </div>
-            <Show when={needsCapture()}>
+            <Show when={instrument.capture.isFetching}>
+              <div class="capture-download">
+                <Progress
+                  class="grid gap-2"
+                  aria-describedby={`${id}-download-status`}
+                  value={instrument.downloadProgress()?.received ?? null}
+                  max={instrument.downloadProgress()?.total ?? 1}
+                >
+                  <div class="flex items-center justify-between gap-3">
+                    <ProgressLabel>Downloading capture</ProgressLabel>
+                    <ProgressValue />
+                  </div>
+                </Progress>
+                <div class="capture-download-details">
+                  <p id={`${id}-download-status`} role="status" class="hint">
+                    {instrument.downloadProgress()?.received ?? 0}/
+                    {instrument.downloadProgress()?.total ?? "…"} validated samples
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void instrument.cancelDownload()}
+                  >
+                    Cancel download
+                  </Button>
+                </div>
+              </div>
+            </Show>
+            <Show when={needsCapture() && !instrument.capture.isFetching}>
               <Button
                 disabled={busy() || !connected()}
                 onClick={() => void instrument.capture.refetch()}
@@ -438,22 +467,6 @@ function Instrument() {
               </Field>
               <Show when={importBusy()}>
                 <p role="status">Opening capture file…</p>
-              </Show>
-
-              <Show when={instrument.capture.isFetching}>
-                <progress
-                  aria-label="Capture download progress"
-                  aria-describedby={`${id}-download-status`}
-                  value={instrument.downloadProgress()?.received}
-                  max={instrument.downloadProgress()?.total ?? 1}
-                />
-                <p id={`${id}-download-status`} role="status">
-                  Downloading capture: {instrument.downloadProgress()?.received ?? 0}/
-                  {instrument.downloadProgress()?.total ?? "…"} validated samples
-                </p>
-                <Button class="w-fit" onClick={() => void instrument.cancelDownload()}>
-                  Cancel download
-                </Button>
               </Show>
             </FieldGroup>
           </div>

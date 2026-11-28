@@ -1,7 +1,8 @@
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { cleanup, fireEvent as domFireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import { Button } from "~/components/ui/button";
+import { Progress, ProgressLabel, ProgressValue } from "~/components/ui/progress";
 import { Table, TableBody, TableCell, TableRow } from "~/components/ui/table";
 import { PaginationNext, PaginationPrevious } from "~/components/ui/pagination";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
@@ -26,6 +27,26 @@ const fireEvent = new Proxy(domFireEvent, {
 });
 Object.defineProperty(Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 afterEach(cleanup);
+
+it("uses registry progress label/value for unknown and validated sample counts", () => {
+  const [received, setReceived] = createSignal<number | null>(null);
+  render(() => (
+    <Progress value={received()} max={131072}>
+      <ProgressLabel>Downloading capture</ProgressLabel>
+      <ProgressValue />
+    </Progress>
+  ));
+  const progress = screen.getByRole("progressbar", { name: "Downloading capture" });
+  expect(progress.tagName).toBe("DIV");
+  expect(progress.hasAttribute("aria-valuenow")).toBe(false);
+  expect(progress.querySelector('[class*="animate-pulse"]')).not.toBeNull();
+  setReceived(65536);
+  flush();
+  expect(progress.getAttribute("aria-valuenow")).toBe("65536");
+  expect(progress.getAttribute("aria-valuemax")).toBe("131072");
+  expect(screen.getByText("50%")).toBeTruthy();
+  expect(progress.querySelector('[class*="animate-pulse"]')).toBeNull();
+});
 
 it("uses official Button variants and sizes with caller class merging", () => {
   render(() => (

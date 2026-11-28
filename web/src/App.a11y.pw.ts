@@ -235,13 +235,27 @@ test("pending downloads expose a named progress indicator and cancellation", asy
     await ready(page);
     await page.getByRole("button", { name: "Start capture", exact: true }).click();
     await expect(page.getByRole("button", { name: "Cancel download", exact: true })).toBeVisible();
+    const header = page.locator(".workspace-toolbar");
+    const progress = header.getByRole("progressbar", { name: "Downloading capture", exact: true });
+    await expect(progress).toBeVisible();
+    await expect(progress).not.toHaveAttribute("aria-valuenow");
+    expect(await progress.evaluate((element) => element.tagName)).toBe("DIV");
+    await expect(header.getByText("0/… validated samples", { exact: true })).toBeVisible();
     await expect(
-      page.getByRole("progressbar", { name: "Capture download progress", exact: true }),
+      header.getByRole("button", { name: "Cancel download", exact: true }),
     ).toBeVisible();
+    await expect(page.locator(".capture-transfer-panel").getByRole("progressbar")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await page.evaluate(() => document.documentElement.clientWidth + 1),
+    );
+    await page.screenshot({
+      path: test.info().outputPath("download-progress.png"),
+      fullPage: true,
+    });
     await audit(page, "pending capture download");
     await page.getByRole("button", { name: "Cancel download", exact: true }).click();
     await expect(
-      page.getByRole("progressbar", { name: "Capture download progress", exact: true }),
+      page.getByRole("progressbar", { name: "Downloading capture", exact: true }),
     ).toHaveCount(0);
   } finally {
     release();
